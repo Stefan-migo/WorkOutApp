@@ -53,7 +53,7 @@ export default function Nav() {
 
       <aside className={`app-sidebar fixed z-30 border-border-soft bg-surface md:inset-y-0 md:left-0 md:w-64 md:rounded-none md:border-y-0 md:border-r ${isOpen ? 'flex' : 'hidden md:flex'} flex-col overflow-y-auto p-16`} id="app-menu" onKeyDown={handleEscape}>
         <Link ref={firstLink} href="/" onClick={() => setMenuPath(null)} className="mb-4 flex min-h-12 items-center gap-3 px-3 text-lg font-bold tracking-tight text-fg-2">
-          <img src="/baronda-48.png" width={36} height={36} alt="" className="rounded-control" />
+          <img src="/baronda-48.png" width={36} height={36} alt="" className="rounded-control brightness-110 mix-blend-multiply" />
           Baronda
         </Link>
         <nav aria-label="All sections" className="flex flex-1 flex-col gap-1">
