@@ -51,7 +51,7 @@ export function MonthOverview({
               <button
                 onClick={() => onSelectWeek(monday)}
                 aria-label={`Select week of ${monday}`}
-                className={`h-8 w-6 rounded text-[11px] font-bold transition-colors focus-visible:focus-ring cursor-pointer ${
+                className={`flex min-h-9 w-6 items-center justify-center self-center rounded text-[11px] font-bold transition-colors focus-visible:focus-ring cursor-pointer ${
                   isSelectedWeek
                     ? 'bg-accent text-accent-on'
                     : 'text-muted hover:text-accent hover:bg-surface-warm'
