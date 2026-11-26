@@ -90,7 +90,8 @@ export function AuthCard({ onSignIn, onSignUp, onForgot, loading = false, error 
       <Card variant="raised" className="w-full max-w-md p-24 sm:p-32">
         {/* Brand */}
         <div className="mb-32 text-center">
-          <img src="/baronda-logo.png" width={132} height={160} alt="Baronda" className="mx-auto rounded-control" />
+          {/* Lift the PNG's cream backdrop to white, then blend it into the card surface. */}
+          <img src="/baronda-logo.png" width={132} height={160} alt="Baronda" className="mx-auto rounded-control brightness-110 mix-blend-multiply" />
         </div>
 
         {error && (
