@@ -1,4 +1,4 @@
-import type { Exercise, Interval, Workout } from '@/types/workout'
+import type { Exercise, Interval, ProgramTemplate, Sequence, WeekPlan, Workout } from '@/types/workout'
 
 // WB-5 shared mock data for block stories. No colors (token audit rule 3 safe).
 
@@ -172,3 +172,103 @@ export const MOCK_WORKOUTS: Workout[] = [
     updatedAt: TS,
   },
 ]
+
+// CC-1 shared mock data for the CalendarWeek block stories (no colors, token-safe).
+
+export const MOCK_SEQUENCES: Sequence[] = [
+  {
+    id: 'sq1',
+    title: 'Full Body Circuit',
+    description: 'Push, hinge, pull trio',
+    workoutIds: ['w1', 'w2'],
+    repeatCount: 3,
+    createdAt: TS,
+    updatedAt: TS,
+  },
+  {
+    id: 'sq2',
+    title: 'Morning Duo',
+    workoutIds: ['w1'],
+    repeatCount: 1,
+    createdAt: TS,
+    updatedAt: TS,
+  },
+]
+
+export const MOCK_PROGRAM_TEMPLATES: ProgramTemplate[] = [
+  {
+    id: 'tpl1',
+    title: '5-Day Split',
+    days: [
+      null,
+      { workoutId: 'w1' },
+      { workoutId: 'w2' },
+      null,
+      { workoutId: 'w2' },
+      null,
+      null,
+    ],
+    createdAt: TS,
+    updatedAt: TS,
+  },
+  {
+    id: 'tpl2',
+    title: '3-Day Full Body',
+    days: [
+      { workoutId: 'w2' },
+      null,
+      { workoutId: 'w1' },
+      null,
+      { sequenceId: 'sq1' },
+      null,
+      null,
+    ],
+    createdAt: TS,
+    updatedAt: TS,
+  },
+]
+
+// 2026-06-29 is a Monday. Friday references workout id 'missing' — a
+// deleted-style assignment so the row renders its "(deleted)" state.
+export const MOCK_WEEK_PLAN: WeekPlan = {
+  id: 'week-2026-06-29',
+  startDate: '2026-06-29',
+  days: [
+    { workoutId: 'w1' },
+    { workoutId: 'w2', notes: 'Focus on form' },
+    { sequenceId: 'sq1', notes: '3 rounds, 60s between' },
+    null,
+    { workoutId: 'missing' },
+    { sequenceId: 'sq2' },
+    null,
+  ],
+  createdAt: TS,
+  updatedAt: TS,
+}
+
+export const MOCK_EMPTY_WEEK_PLAN: WeekPlan = {
+  id: 'week-empty',
+  startDate: '2026-06-29',
+  days: [null, null, null, null, null, null, null],
+  createdAt: TS,
+  updatedAt: TS,
+}
+
+// Adjacent-week plan so the June 2026 month matrix shows assignment density.
+export const MOCK_WEEK_PLAN_PREV: WeekPlan = {
+  id: 'week-2026-06-22',
+  startDate: '2026-06-22',
+  days: [
+    { workoutId: 'w2' },
+    null,
+    { workoutId: 'w1', notes: 'Sprint intervals' },
+    { sequenceId: 'sq2' },
+    null,
+    null,
+    null,
+  ],
+  createdAt: TS,
+  updatedAt: TS,
+}
+
+export const MOCK_WEEK_PLANS: WeekPlan[] = [MOCK_WEEK_PLAN_PREV, MOCK_WEEK_PLAN]
