@@ -13,7 +13,7 @@ export function recordingFile(recorder: MediaRecorder, chunks: Blob[]) {
   const type = (chunks[0]?.type || recorder.mimeType).split(';')[0] ?? ''
   const file = new File(chunks, type === 'video/mp4' ? 'demonstration.mp4' : 'demonstration.webm', { type })
   if (!EXERCISE_VIDEO_TYPES.has(type) || !file.size) throw new Error('No playable clip was captured. Try again.')
-  if (file.size > MAX_EXERCISE_CLIP_BYTES) throw new Error('The clip exceeds 1 MB. Choose a shorter take.')
+  if (file.size > MAX_EXERCISE_CLIP_BYTES) throw new Error('The clip exceeds 3 MB. Choose a shorter take.')
   return file
 }
 

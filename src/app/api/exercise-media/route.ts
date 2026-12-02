@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   }
   const limit = video ? MAX_EXERCISE_CLIP_BYTES : MAX_EXERCISE_IMAGE_BYTES
   if (!Number.isSafeInteger(size) || size <= 0 || size > limit) {
-    return fail(video ? 'Record a demonstration up to 1 MB.' : 'Choose an image up to 10 MB.', 413)
+    return fail(video ? 'Record a demonstration up to 3 MB.' : 'Choose an image up to 10 MB.', 413)
   }
 
   const bucket = getR2Bucket()
