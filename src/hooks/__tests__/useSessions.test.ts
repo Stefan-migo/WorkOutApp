@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { Session } from '@/types/workout'
 
 // ── Hoisted mocks ──────────────────────────────────────────────────
@@ -29,6 +29,7 @@ function mockQueryBuilder(resolvesTo: { data: unknown; error: unknown }) {
     single: vi.fn(),
     upsert: vi.fn(),
     insert: vi.fn(),
+    update: vi.fn(),
     delete: vi.fn(),
     then<TR = typeof resolvesTo>(
       resolve: (value: TR) => TR | PromiseLike<TR>,
@@ -43,6 +44,7 @@ function mockQueryBuilder(resolvesTo: { data: unknown; error: unknown }) {
   builder.single.mockReturnValue(builder)
   builder.upsert.mockReturnValue(builder)
   builder.insert.mockReturnValue(builder)
+  builder.update.mockReturnValue(builder)
   builder.delete.mockReturnValue(builder)
   return builder
 }
@@ -217,5 +219,34 @@ describe('useSessions', () => {
     await waitFor(() => expect(result.current.sessions[0]).toMatchObject({
       type: 'free', title: 'At the park', intervals,
     }))
+  })
+})
+
+
+describe('session updates', () => {
+  it('updates the existing session with ownership filters and persists the edited total', async () => {
+    const update = mockQueryBuilder({ data: { id: 's-1' }, error: null })
+    mockFrom.mockReturnValueOnce(mockQueryBuilder({ data: [mockRow], error: null })).mockReturnValueOnce(update)
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    const intervals: Session['intervals'] = [{ intervalId: 'squats', title: 'Squats', type: 'work', plannedDuration: 0, actualDuration: 0, actualReps: 40, completed: true }]
+    let saved: unknown
+    await act(async () => { saved = await result.current.updateSession('s-1', { title: 'Free training', intervals }) })
+    expect(saved).toBe(true)
+    expect(update.update).toHaveBeenCalledWith({ title: 'Free training', intervals })
+    expect(update.eq).toHaveBeenCalledWith('id', 's-1')
+    expect(update.eq).toHaveBeenCalledWith('user_id', 'user-1')
+    expect(result.current.sessions[0]).toMatchObject({ startedAt: expectedSession.startedAt, intervals })
+  })
+
+  it('reports failure without changing local data when the update fails', async () => {
+    mockFrom.mockReturnValueOnce(mockQueryBuilder({ data: [mockRow], error: null })).mockReturnValueOnce(mockQueryBuilder({ data: null, error: { message: 'Update failed' } }))
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    let saved: unknown
+    await act(async () => { saved = await result.current.updateSession('s-1', { intervals: [] }) })
+    expect(saved).toBe(false)
+    expect(result.current.error).toBe('Update failed')
+    expect(result.current.sessions[0]).toEqual(expectedSession)
   })
 })

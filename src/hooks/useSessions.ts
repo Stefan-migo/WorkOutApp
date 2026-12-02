@@ -78,28 +78,38 @@ export function useSessions() {
 
   const updateSession = useCallback(
     async (sessionId: string, updates: Partial<Session>) => {
-      if (!user) return
+      if (!user) {
+        setError('Sign in to save your training session.')
+        return false
+      }
       setError(null)
 
       const payload: Record<string, unknown> = {}
       if (updates.intervals) payload.intervals = updates.intervals
+      if (updates.title !== undefined) payload.title = updates.title
       if (updates.completedAt) payload.completed_at = new Date(updates.completedAt).toISOString()
 
-      if (Object.keys(payload).length === 0) return
+      if (Object.keys(payload).length === 0) return false
 
       const { error: updateError } = await supabase
         .from('sessions')
         .update(payload)
         .eq('id', sessionId)
         .eq('user_id', user.id)
+        .select('id')
+        .single()
 
       if (updateError) {
         setError(updateError.message)
+        return false
       } else {
-        setSessions((prev) =>
-          prev.map((s) => (s.id === sessionId ? { ...s, ...updates } : s)),
-        )
+        setSessions((prev) => {
+          const next = prev.map((s) => (s.id === sessionId ? { ...s, ...updates } : s))
+          setFallback(`sessions.${user.id}`, next)
+          return next
+        })
       }
+      return true
     },
     [user, supabase],
   )

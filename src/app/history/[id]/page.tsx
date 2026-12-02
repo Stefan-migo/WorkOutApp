@@ -100,6 +100,7 @@ export default function SessionDetailPage() {
         <header>
           <p className="mb-2 text-sm text-muted">{formatDateFull(session.startedAt)}</p>
           <h1 className="break-words text-headline-lg font-bold">{session.title || 'Free training'}</h1>
+          <Link href={`/history/${session.id}/edit`} className="mt-4 inline-flex min-h-11 items-center rounded-control bg-accent px-4 text-sm font-semibold text-accent-on focus-visible:focus-ring">Edit training</Link>
         </header>
         <section aria-labelledby="logged-exercises" className="flex flex-col gap-8">
           <h2 id="logged-exercises" className="text-lg font-semibold">Exercises</h2>

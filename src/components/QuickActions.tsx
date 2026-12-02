@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 const links = [
+  { href: '/history/new', label: 'Log free training', icon: 'edit_note' },
   { href: '/exercises', label: 'Exercise library', icon: 'search' },
   { href: '/history', label: 'Training log', icon: 'history' },
 ]

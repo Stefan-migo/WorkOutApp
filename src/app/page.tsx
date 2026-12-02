@@ -81,8 +81,8 @@ export default function DashboardPage() {
         <MiniCalendar monday={monday} todayIndex={todayIndex} weekPlanDays={days} />
       </div>
 
-      <UpNextCard session={next} />
       <QuickActions />
+      <UpNextCard session={next} />
     </div>
   )
 }
