@@ -60,3 +60,9 @@ No toca la colección completa de `useExercises()`, ni datos guardados, ni Supab
 
 - **L2.** Alcance elegido por el usuario: "Ambas, en orden: 1 y después 2 (local)". La feature 2 se documenta aparte
   en `odd/tasks/exercise-demonstration-compression.md`.
+- **L3.** Entregado en el commit `713d2e1` (`feat(exercises): share catalog visibility with every exercise picker`),
+  rama `feat/exercise-catalog-visibility-and-demo-compression`. Evidencia: 68 tests focalizados verdes, 97 con los de
+  integración (`FreeTrainingForm`, `IntervalDetailSheet`, `FreeTrainingSessionDetail`), `tsc --noEmit` limpio y suite
+  completa 851 passed. Los 10 fallos restantes son preexistentes del entorno Node 26 (`localStorage` indefinido en
+  jsdom) en `useLocalStorage.test.ts` y `export-data.test.ts`, y pasan con
+  `NODE_OPTIONS=--no-experimental-webstorage`. Evaluación nativa: tier medium, `reviewDue: false`.

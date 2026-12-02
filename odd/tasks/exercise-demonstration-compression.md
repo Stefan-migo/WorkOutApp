@@ -78,3 +78,10 @@ No pueden ejecutarse desde este entorno y quedan explícitamente sin verificar.
   - Si la captura sin recorte ya está dentro del objetivo de 2 MiB se devuelve intacta (S7), y un resultado que no
     cabe en 3 MiB nunca se sustituye por la captura original.
   - `attempts` informa el total de pasadas realizadas, no el índice de la pasada que produjo el archivo aceptado.
+- **L5.** Entregado en el commit `6e52b50` (`feat(exercises): optimize demonstrations before uploading them`).
+  Evidencia: `tsc --noEmit` limpio, 23 tests nuevos del preparador/borrador/límites verdes y suite completa 851 passed.
+  Revisión nativa RDD aprobada, lineage `review-20a2ecf97fb7e801`, autoridad quemada; los hallazgos informativos
+  R3-001, R3-002, R4-001, R4-002 y R4-003 quedan como trabajo posterior y no abren corrección.
+- **L6.** Pendiente declarado: la matriz de dispositivos físicos del reporte §9 (iPhone/Safari, Android/Chrome,
+  escritorio) no se ejecutó. `renderVideoClip` no tiene test automatizado porque jsdom no codifica video; su
+  corrección solo se prueba en un dispositivo real.
