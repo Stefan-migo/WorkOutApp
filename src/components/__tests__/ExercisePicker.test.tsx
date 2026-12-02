@@ -1,14 +1,15 @@
-import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest'
 
 // ponytail: hoisted mock so component and tests share the same spy
-const { mockToggleFavorite } = vi.hoisted(() => ({
+const { mockToggleFavorite, favoriteState } = vi.hoisted(() => ({
   mockToggleFavorite: vi.fn(),
+  favoriteState: { ids: [] as string[] },
 }))
 
 vi.mock('@/hooks/useFavorites', () => ({
   useFavorites: () => ({
-    favoriteIds: [],
-    isFavorite: vi.fn(() => false),
+    favoriteIds: favoriteState.ids,
+    isFavorite: (id: string) => favoriteState.ids.includes(id),
     toggleFavorite: mockToggleFavorite,
   }),
 }))
@@ -26,9 +27,35 @@ beforeAll(() => {
   }
 })
 
+// ponytail: Node 26 exposes an experimental WebStorage global that leaves jsdom's
+// window.localStorage undefined, so tests install an explicit in-memory Storage.
+let storageBacking: Map<string, string>
+
+function installStorage() {
+  storageBacking = new Map()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storageBacking.get(key) ?? null,
+    setItem: (key: string, value: string) => void storageBacking.set(key, value),
+    removeItem: (key: string) => void storageBacking.delete(key),
+    clear: () => storageBacking.clear(),
+    key: (index: number) => [...storageBacking.keys()][index] ?? null,
+    get length() {
+      return storageBacking.size
+    },
+  })
+}
+
+function setPreference(key: string, value: string) {
+  storageBacking.set(key, value)
+}
+
+beforeEach(installStorage)
+
 afterEach(() => {
   cleanup()
   mockToggleFavorite.mockClear()
+  favoriteState.ids = []
+  vi.unstubAllGlobals()
 })
 
 const exercises: Exercise[] = [
@@ -205,5 +232,97 @@ describe('ExercisePicker', () => {
       />,
     )
     expect(screen.getByText(/Favorites/i)).toBeInTheDocument()
+  })
+})
+
+describe('ExercisePicker catalog visibility', () => {
+  const catalogExercises: Exercise[] = [
+    {
+      id: 'catalog-1', name: 'Catalog Press', category: 'strength',
+      source: 'free-exercise-db', isShared: true,
+      primaryMuscles: ['Chest'], createdAt: 5, updatedAt: 5,
+    },
+    {
+      id: 'own-1', name: 'Own Press', category: 'strength',
+      source: 'user', isOwned: true,
+      primaryMuscles: ['Chest'], createdAt: 6, updatedAt: 6,
+    },
+    {
+      id: 'community-1', name: 'Community Press', category: 'strength',
+      source: 'user', visibility: 'community', isShared: false,
+      primaryMuscles: ['Chest'], createdAt: 7, updatedAt: 7,
+    },
+  ]
+
+  function renderPicker(overrides: Partial<React.ComponentProps<typeof ExercisePicker>> = {}) {
+    return render(
+      <ExercisePicker
+        open={true}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+        exercises={catalogExercises}
+        {...overrides}
+      />,
+    )
+  }
+
+  it('shows the open-source catalog by default when no preference is stored', () => {
+    renderPicker()
+    expect(screen.getByText('Catalog Press')).toBeInTheDocument()
+    expect(screen.getByText('Own Press')).toBeInTheDocument()
+  })
+
+  it('excludes shared catalog exercises when the switch is off', () => {
+    setPreference('show-open-source-exercises', 'false')
+    renderPicker()
+    expect(screen.queryByText('Catalog Press')).not.toBeInTheDocument()
+    expect(screen.getByText('Own Press')).toBeInTheDocument()
+    expect(screen.getByText('Community Press')).toBeInTheDocument()
+  })
+
+  it('excludes individually hidden catalog exercises while the switch stays on', () => {
+    setPreference('workoutapp-hidden-catalog-exercises', JSON.stringify(['catalog-1']))
+    renderPicker()
+    expect(screen.queryByText('Catalog Press')).not.toBeInTheDocument()
+    expect(screen.getByText('Own Press')).toBeInTheDocument()
+  })
+
+  it('keeps the catalog when individually hidden ids belong to personal exercises', () => {
+    setPreference('workoutapp-hidden-catalog-exercises', JSON.stringify(['own-1']))
+    renderPicker()
+    expect(screen.getByText('Catalog Press')).toBeInTheDocument()
+    expect(screen.getByText('Own Press')).toBeInTheDocument()
+  })
+
+  it('does not resurrect a hidden catalog exercise through the Favorites filter', () => {
+    setPreference('show-open-source-exercises', 'false')
+    favoriteState.ids = ['catalog-1']
+    renderPicker()
+    fireEvent.click(screen.getByText(/Favorites/i))
+    expect(screen.queryByText('Catalog Press')).not.toBeInTheDocument()
+    expect(mockToggleFavorite).not.toHaveBeenCalled()
+  })
+
+  it('keeps the mini preview of an already assigned hidden exercise without listing it', () => {
+    setPreference('show-open-source-exercises', 'false')
+    renderPicker({ selectedId: 'catalog-1' })
+    // one occurrence only: the mini preview, never a selectable row
+    expect(screen.getAllByText('Catalog Press')).toHaveLength(1)
+    expect(screen.getByText('View Full Details →')).toBeInTheDocument()
+  })
+
+  it('shows a comprehensible empty state when the preference leaves no options', () => {
+    setPreference('show-open-source-exercises', 'false')
+    renderPicker({ exercises: catalogExercises.filter((ex) => ex.isShared) })
+    expect(
+      screen.getByText('No exercises available with your current visibility preferences.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Change in Exercises' })).toHaveAttribute('href', '/exercises')
+  })
+
+  it('keeps the filter empty state when only the local filters exclude everything', () => {
+    renderPicker()
+    fireEvent.change(screen.getByPlaceholderText('Search exercises...'), { target: { value: 'zzz' } })
+    expect(screen.getByText('No exercises match your filters')).toBeInTheDocument()
   })
 })
