@@ -1,0 +1,14 @@
+/* WebKit date controls must shrink with their flex container on mobile. */
+.dateTime {
+  appearance: none;
+}
+
+.dateTime::-webkit-datetime-edit {
+  min-width: 0;
+  padding: 0;
+}
+
+.dateTime::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}

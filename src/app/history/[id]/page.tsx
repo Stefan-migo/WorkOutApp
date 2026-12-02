@@ -10,6 +10,7 @@ import { formatDuration } from '@/lib/format'
 import { SEGMENT_BORDER } from '@/lib/segment-styles'
 import { getIntervalName } from '@/lib/interval-display'
 import { updateCompletedInterval } from '@/lib/session-intervals'
+import { FreeTrainingSessionDetail } from '@/components/FreeTrainingSessionDetail'
 import { IntervalEditModal } from '@/components/IntervalEditModal'
 import type { IntervalType, CompletedInterval } from '@/types/workout'
 
@@ -93,29 +94,7 @@ export default function SessionDetailPage() {
     )
   }
 
-  if (session.type === 'free') {
-    return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-16">
-        <Link href="/history" className="w-fit text-sm font-semibold text-accent hover:underline">Back to training log</Link>
-        <header>
-          <p className="mb-2 text-sm text-muted">{formatDateFull(session.startedAt)}</p>
-          <h1 className="break-words text-headline-lg font-bold">{session.title || 'Free training'}</h1>
-          <Link href={`/history/${session.id}/edit`} className="mt-4 inline-flex min-h-11 items-center rounded-control bg-accent px-4 text-sm font-semibold text-accent-on focus-visible:focus-ring">Edit training</Link>
-        </header>
-        <section aria-labelledby="logged-exercises" className="flex flex-col gap-8">
-          <h2 id="logged-exercises" className="text-lg font-semibold">Exercises</h2>
-          <ul className="divide-y divide-border-soft rounded-card border border-border-soft bg-surface">
-            {session.intervals.map((interval) => (
-              <li key={interval.intervalId} className="flex items-center justify-between gap-8 p-16">
-                <span className="min-w-0 break-words font-medium">{interval.title}</span>
-                <span className="shrink-0 font-mono text-sm text-accent">{interval.actualReps != null ? `${interval.actualReps} reps` : formatDuration(interval.actualDuration)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-    )
-  }
+  if (session.type === 'free') return <FreeTrainingSessionDetail session={session} />
 
   const name =
     session.type === 'workout'
