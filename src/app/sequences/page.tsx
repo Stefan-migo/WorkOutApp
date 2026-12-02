@@ -1,90 +1,51 @@
 'use client'
 
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSequences } from '@/hooks/useSequences'
 import { useWorkoutContext } from '@/context/WorkoutContext'
-import { resolveWorkouts } from '@/lib/sequence-engine'
-import { flattenWorkout } from '@/lib/interval-engine'
-import { formatDuration } from '@/lib/format'
-import { Button, EmptyState } from '@/components/ui'
+import { Button, EmptyState, SearchInput } from '@/components/ui'
+import { Dialog } from '@/components/ui/Dialog'
 import { PageHeading } from '@/components/ui/PageHeading'
+import { SequenceCard } from '@/components/SequenceCard'
+import type { Sequence } from '@/types/workout'
 
 export default function SequenceListPage() {
-  const { sequences, deleteSequence, isLoading } = useSequences()
-  const { workouts } = useWorkoutContext()
+  const { sequences, deleteSequence, isLoading, error } = useSequences()
+  const { workouts, isLoading: workoutsLoading } = useWorkoutContext()
   const router = useRouter()
+  const [search, setSearch] = useState('')
+  const [deleting, setDeleting] = useState<Sequence | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [deleteFailed, setDeleteFailed] = useState(false)
+  const query = search.trim().toLowerCase()
+  const filtered = sequences.filter((sequence) => !query || [sequence.title, sequence.description ?? '', ...sequence.workoutIds.map((id) => workouts.find((workout) => workout.id === id)?.title ?? '')].some((text) => text.toLowerCase().includes(query)))
   const createSequence = () => router.push('/sequences/new')
 
+  async function confirmDelete() {
+    if (!deleting || busy) return
+    setBusy(true)
+    setDeleteFailed(false)
+    try { await deleteSequence(deleting.id); setDeleting(null) }
+    catch { setDeleteFailed(true) }
+    finally { setBusy(false) }
+  }
+
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 sm:gap-24">
-      <PageHeading
-        title="Sequences"
-        action={sequences.length > 0 && <Button onClick={createSequence}><span aria-hidden="true" className="material-symbols-outlined !text-lg">add</span>New sequence</Button>}
-      />
-
-      {sequences.length === 0 ? (
-        isLoading ? <p role="status" className="text-muted">Loading sequences…</p> : (
-          <div className="glass-card rounded-xl px-16">
-            <EmptyState
-              title="No sequences yet"
-              body="Choose the workouts you want to do and arrange them in order."
-              action={<Button onClick={createSequence}>New sequence</Button>}
-            />
-          </div>
-        )
-      ) : (
-        <ul className="grid gap-16 xl:grid-cols-2">
-          {sequences.map((seq) => {
-            const resolved = resolveWorkouts(seq, workouts)
-            const missing = seq.workoutIds.length - resolved.length
-            const totalDuration = resolved.reduce(
-              (sum, workout) => sum + flattenWorkout(workout).reduce((total, interval) => total + interval.duration, 0),
-              0,
-            ) * seq.repeatCount
-
-            return (
-              <li key={seq.id} className="glass-card flex min-w-0 flex-col gap-3 rounded-card p-4 sm:p-5">
-                <div className="flex items-start gap-3">
-                  <div aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-control bg-surface-warm text-accent">
-                    <span className="material-symbols-outlined !text-xl">repeat</span>
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="wrap-break-word font-headline text-headline-md text-fg-2">{seq.title}</h2>
-                    {seq.description && <p className="mt-xs line-clamp-2 text-body-md text-muted">{seq.description}</p>}
-                    <p className="mt-1 text-sm tabular-nums text-muted">
-                      {resolved.length} workout{resolved.length !== 1 && 's'}
-                      {seq.repeatCount > 1 && ` × ${seq.repeatCount}`}
-                      {' · '}
-                      {formatDuration(totalDuration)}
-                      {missing > 0 && <span className="ml-1 text-warn">· {missing} missing</span>}
-                    </p>
-                  </div>
-                </div>
-                {resolved.length > 0 && (
-                  <p className="line-clamp-2 text-sm text-muted">{resolved.slice(0, 3).map((workout) => workout.title).join(' → ')}{resolved.length > 3 && ` · +${resolved.length - 3} more`}</p>
-                )}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                  <Button size="sm" onClick={() => router.push(`/sequences/${seq.id}/play`)}>
-                    <span aria-hidden="true" className="material-symbols-outlined text-[18px]">play_arrow</span>
-                    Start sequence
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="ml-auto text-danger"
-                    aria-label={`Delete ${seq.title}`}
-                    onClick={() => {
-                      if (confirm('Delete this sequence?')) deleteSequence(seq.id)
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+    <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-6">
+      <PageHeading title="Sequences" description="Combine workouts into a session and play them one after another." action={<Button onClick={createSequence}><span aria-hidden="true" className="material-symbols-outlined text-lg">add</span>New sequence</Button>} />
+      {(error || deleteFailed) && <p role="alert" className="rounded-control bg-danger/10 p-3 text-sm text-fg-2">Could not update your sequences. Please try again.</p>}
+      {isLoading && sequences.length === 0 ? <p role="status" className="text-muted">Loading sequences…</p>
+        : sequences.length === 0 && !error ? <div className="rounded-card border border-border-soft bg-surface p-6"><EmptyState icon={<span className="material-symbols-outlined text-4xl">playlist_play</span>} title="Your workouts, in your order" body="Create a sequence to combine a warm-up, a workout and a stretch, or any workouts you like." action={<Button onClick={createSequence}>Create your first sequence</Button>} /></div>
+        : sequences.length > 0 && <>
+          <div className="w-full sm:max-w-sm"><SearchInput label="Search sequences" placeholder="Search by name or workout" value={search} onChange={setSearch} className="text-base" /></div>
+          {filtered.length === 0 ? <EmptyState title="No sequences found" body="Try another name or clear your search." action={<Button variant="outline" onClick={() => setSearch('')}>Clear search</Button>} />
+            : <ul className="grid min-w-0 gap-4 lg:grid-cols-2">{filtered.map((sequence) => <li key={sequence.id} className="min-w-0"><SequenceCard sequence={sequence} workouts={workouts} loading={workoutsLoading} onStart={() => router.push(`/sequences/${sequence.id}/play`)} onDelete={() => setDeleting(sequence)} /></li>)}</ul>}
+        </>}
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !busy) setDeleting(null) }} title="Delete sequence?" contained>
+        <p className="break-words text-sm text-muted">“{deleting?.title}” will be removed from your sequences. Your saved workouts will stay in your library.</p>
+        <div className="mt-4 flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={busy} autoFocus onClick={() => setDeleting(null)}>Keep sequence</Button><Button variant="danger" disabled={busy} onClick={confirmDelete}>{busy ? 'Deleting…' : 'Delete sequence'}</Button></div>
+      </Dialog>
     </div>
   )
 }
