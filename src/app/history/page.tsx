@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
+import { ExerciseVisual } from '@/components/ExerciseVisual'
+import { useExercises } from '@/hooks/useExercises'
 import { useSessions } from '@/hooks/useSessions'
 import { useWorkoutContext } from '@/context/WorkoutContext'
 import { useSequences } from '@/hooks/useSequences'
@@ -14,6 +16,7 @@ import type { Session } from '@/types/workout'
 export default function HistoryPage() {
   const { sessions, isLoading, error } = useSessions()
   const { workouts } = useWorkoutContext()
+  const { exercises, getExerciseImages } = useExercises()
   const { sequences } = useSequences()
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
@@ -59,11 +62,12 @@ export default function HistoryPage() {
               const duration = session.intervals.reduce((sum, interval) => sum + interval.actualDuration, 0)
               const free = session.type === 'free'
               const count = session.intervals.length
+              const exercise = free ? session.intervals.map((interval) => exercises.find((item) => item.id === interval.exerciseId)).find(Boolean) : undefined
               return (
                 <Link key={session.id} href={`/history/${session.id}`} className="flex min-h-16 items-center gap-3 rounded-card px-3 py-3 hover:bg-surface-warm focus-visible:focus-ring sm:px-4">
-                  <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-control bg-surface-warm text-accent">
+                  {exercise ? <ExerciseVisual exercise={exercise} getImages={getExerciseImages} className="size-12" /> : <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-control bg-surface-warm text-accent">
                     <span className="material-symbols-outlined !text-[20px] leading-none">{free ? 'edit_note' : session.type === 'workout' ? 'fitness_center' : 'repeat'}</span>
-                  </span>
+                  </span>}
                   <div className="min-w-0 flex-1">
                     <h3 className="break-words font-semibold text-fg-2">{title}</h3>
                     <p className="text-sm text-muted">{free ? 'Free training' : session.type === 'workout' ? 'Workout' : 'Sequence'} · {count} {free ? (count === 1 ? 'exercise' : 'exercises') : (count === 1 ? 'interval' : 'intervals')}{duration > 0 ? ` · ${formatDuration(duration)}` : ''}</p>
