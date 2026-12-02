@@ -20,7 +20,7 @@ export function ExerciseCamera({ onCapture, onCancel }: {
   const startedAt = useRef(0)
   const [facing, setFacing] = useState<'user' | 'environment'>('environment')
   const [delay, setDelay] = useState(5)
-  const [limit, setLimit] = useState(EXERCISE_CLIP_SECONDS)
+  const [limit, setLimit] = useState(10)
   const [remaining, setRemaining] = useState(0)
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')

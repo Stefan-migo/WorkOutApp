@@ -79,9 +79,9 @@ describe('exercise media route', () => {
     expect((await GET(request())).status).toBe(404)
   })
 
-  it('accepts a compressed demonstration and applies a separate 1 MB cap', async () => {
-    expect((await POST(metadata('video/webm', 1024 * 1024 + 1))).status).toBe(413)
-    const response = await POST(metadata('video/mp4', 780_000))
+  it('accepts a compressed demonstration and applies a separate 3 MB cap', async () => {
+    expect((await POST(metadata('video/webm', 3 * 1024 * 1024 + 1))).status).toBe(413)
+    const response = await POST(metadata('video/mp4', 2_500_000))
     expect(response.status).toBe(200)
     const { imageUrl, uploadUrl } = await response.json()
     expect(imageUrl).toMatch(/&kind=video$/)
