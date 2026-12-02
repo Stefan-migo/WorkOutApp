@@ -11,7 +11,7 @@ interface Props {
   className?: string
 }
 
-export function ExerciseVisual({ exercise, getImages, className = 'size-24' }: Props) {
+export function ExerciseVisual({ exercise, getImages, className = 'size-[96px]' }: Props) {
   const image = useIntervalImage({
     id: exercise.id, type: 'work', title: exercise.name, duration: 0, exerciseId: exercise.id,
   }, exercise.images?.[0], getImages)

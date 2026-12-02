@@ -24,7 +24,7 @@ export function FreeTrainingSessionDetail({ session }: { session: Session }) {
             const exercise = exercises.find((item) => item.id === interval.exerciseId)
             return (
               <li key={`${interval.intervalId}-${index}`} className="flex flex-wrap items-center gap-4 p-16">
-                {exercise && <Link href={`/exercises/${exercise.id}`} aria-label={`View ${exercise.name}`} className="rounded-control focus-visible:focus-ring"><ExerciseVisual exercise={exercise} getImages={getExerciseImages} className="size-28 sm:size-32" /></Link>}
+                {exercise && <Link href={`/exercises/${exercise.id}`} aria-label={`View ${exercise.name}`} className="rounded-control focus-visible:focus-ring"><ExerciseVisual exercise={exercise} getImages={getExerciseImages} className="size-28 sm:size-[128px]" /></Link>}
                 <div className="min-w-0 flex-1">
                   <p className="break-words font-semibold">{interval.title}</p>
                   <p className="mt-1 font-mono text-sm text-accent">{interval.actualReps != null ? `${interval.actualReps} reps` : formatDuration(interval.actualDuration)}</p>
