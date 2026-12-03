@@ -2,8 +2,9 @@
 
 import { useState, useMemo, useEffect } from 'react'
 import { uploadExerciseMedia } from '@/lib/exercise-media'
-import { canManageExercise, isSharedExercise } from '@/lib/exercise-ownership'
-import { useHiddenCatalogExercises } from '@/hooks/useHiddenCatalogExercises'
+import { canManageExercise } from '@/lib/exercise-ownership'
+import { createCatalogVisibilityPredicate } from '@/lib/exercise-catalog-visibility'
+import { useExerciseCatalogPreferences } from '@/hooks/useExerciseCatalogPreferences'
 import { useExercises } from '@/hooks/useExercises'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useRouter } from 'next/navigation'
@@ -12,8 +13,6 @@ import { ExerciseLibrary } from '@/components/blocks/ExerciseLibrary'
 import { ExerciseFormDialog } from '@/components/ExerciseFormDialog'
 import { AddToWorkoutModal } from '@/components/AddToWorkoutModal'
 import type { ExerciseFormData } from '@/components/ExerciseFormDialog'
-
-const OPEN_SOURCE_PREFERENCE = 'show-open-source-exercises'
 
 const EMPTY_FORM: ExerciseFormData = {
   name: '',
@@ -29,24 +28,20 @@ export default function ExercisesPage() {
   const { exercises, saveExercise, deleteExercises, getExerciseImages, isLoading, error } = useExercises()
   const { favoriteIds, toggleFavorite, clearOrphans } = useFavorites()
   const router = useRouter()
-  const { hiddenIds, hide, restoreAll } = useHiddenCatalogExercises()
+  const { hiddenIds, showOpenSource, ready: preferencesReady, setShowOpenSource, hideCatalogExercises, restoreAllCatalogExercises } = useExerciseCatalogPreferences()
   const [catalogError, setCatalogError] = useState('')
   const [view, setView] = useState<'all' | 'mine' | 'community'>('all')
-  const [showOpenSource, setShowOpenSource] = useState(true)
-  useEffect(() => {
-    try {
-      setShowOpenSource(window.localStorage.getItem(OPEN_SOURCE_PREFERENCE) !== 'false')
-    } catch {
-      // The toggle still works for this visit when browser storage is unavailable.
-    }
-  }, [])
-  const visibleExercises = useMemo(() =>
-    exercises.filter((exercise) => {
+  const visibleExercises = useMemo(() => {
+    if (!preferencesReady) return []
+    const isCatalogVisible = createCatalogVisibilityPredicate({ showOpenSource, hiddenIds })
+    return exercises.filter((exercise) => {
+      // the catalog policy applies before the view filter, so no view can bypass it
+      if (!isCatalogVisible(exercise)) return false
       if (view === 'mine') return canManageExercise(exercise)
       if (view === 'community') return exercise.visibility === 'community'
-      return !isSharedExercise(exercise) || (showOpenSource && !hiddenIds.includes(exercise.id))
-    }),
-  [exercises, showOpenSource, hiddenIds, view])
+      return true
+    })
+  }, [exercises, preferencesReady, showOpenSource, hiddenIds, view])
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -135,20 +130,12 @@ export default function ExercisesPage() {
             role="switch"
             checked={showOpenSource}
             className="accent-accent"
-            onChange={(event) => {
-              const checked = event.target.checked
-              setShowOpenSource(checked)
-              try {
-                window.localStorage.setItem(OPEN_SOURCE_PREFERENCE, String(checked))
-              } catch {
-                // Keep the in-memory selection.
-              }
-            }}
+            onChange={(event) => setShowOpenSource(event.target.checked)}
           />
           Show open-source exercises
         </label>
         {hiddenIds.length > 0 && (
-          <button type="button" className="min-h-10 text-sm font-semibold text-accent" onClick={() => setCatalogError(restoreAll() ? '' : 'Could not restore hidden exercises in this browser.')}>
+          <button type="button" className="min-h-10 text-sm font-semibold text-accent" onClick={() => setCatalogError(restoreAllCatalogExercises() ? '' : 'Could not restore hidden exercises in this browser.')}>
             Restore hidden ({hiddenIds.length})
           </button>
         )}
@@ -179,7 +166,7 @@ export default function ExercisesPage() {
         onAssignToWorkout={setAssigningExercise}
         externalImages={idbImageMap}
         onDeleteExercises={deleteExercises}
-        onHideExercises={hide}
+        onHideExercises={hideCatalogExercises}
       />
 
       <ExerciseFormDialog

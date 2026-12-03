@@ -5,6 +5,8 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import Link from 'next/link'
 import type { Exercise } from '@/types/workout'
 import { useFavorites } from '@/hooks/useFavorites'
+import { useExerciseCatalogPreferences } from '@/hooks/useExerciseCatalogPreferences'
+import { filterVisibleCatalogExercises } from '@/lib/exercise-catalog-visibility'
 
 interface ExercisePickerProps {
   open: boolean
@@ -56,6 +58,7 @@ export function ExercisePicker({ open, onClose, onSelect, exercises, selectedId 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const { isFavorite, toggleFavorite } = useFavorites()
+  const { showOpenSource, hiddenIds, ready: preferencesReady } = useExerciseCatalogPreferences()
 
   const [search, setSearch] = useState('')
   const [forceFilter, setForceFilter] = useState<string | null>(null)
@@ -87,9 +90,16 @@ export function ExercisePicker({ open, onClose, onSelect, exercises, selectedId 
     }
   }, [open])
 
+  // Catalog visibility policy: a new selection may only offer allowed exercises.
+  // The full collection stays in props for resolving an already assigned exercise.
+  const candidates = useMemo(
+    () => (preferencesReady ? filterVisibleCatalogExercises(exercises, { showOpenSource, hiddenIds }) : []),
+    [exercises, preferencesReady, showOpenSource, hiddenIds],
+  )
+
   // Filter exercises — AND logic across all active filters
   const filtered = useMemo(() => {
-    return exercises.filter((ex) => {
+    return candidates.filter((ex) => {
       if (search.trim()) {
         const q = search.toLowerCase()
         if (!ex.name.toLowerCase().includes(q)) return false
@@ -101,7 +111,7 @@ export function ExercisePicker({ open, onClose, onSelect, exercises, selectedId 
       if (categoryFilter && ex.category !== categoryFilter) return false
       return true
     })
-  }, [exercises, search, favoritesOnly, forceFilter, mechanicFilter, difficultyFilter, categoryFilter, isFavorite])
+  }, [candidates, search, favoritesOnly, forceFilter, mechanicFilter, difficultyFilter, categoryFilter, isFavorite])
 
   // Selected exercise object for mini preview
   const selectedExercise = useMemo(
@@ -217,8 +227,19 @@ export function ExercisePicker({ open, onClose, onSelect, exercises, selectedId 
 
         {/* Exercise list */}
         <div className="flex flex-col gap-1 max-h-64 overflow-y-auto border-t border-border-soft pt-3">
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted text-center py-8">No exercises match your filters</p>
+          {!preferencesReady ? (
+            <p className="text-sm text-muted text-center py-8">Loading exercises…</p>
+          ) : filtered.length === 0 ? (
+            candidates.length === 0 && exercises.length > 0 ? (
+              <div className="text-center py-8">
+                <p className="text-sm text-muted">No exercises available with your current visibility preferences.</p>
+                <Link href="/exercises" className="mt-2 inline-block text-xs font-medium text-accent">
+                  Change in Exercises
+                </Link>
+              </div>
+            ) : (
+              <p className="text-sm text-muted text-center py-8">No exercises match your filters</p>
+            )
           ) : (
             filtered.map((ex) => {
               const muscles = ex.primaryMuscles ?? ex.muscleGroups ?? []

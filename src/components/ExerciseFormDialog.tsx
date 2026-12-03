@@ -61,7 +61,8 @@ export function ExerciseFormDialog({
   const [submitError, setSubmitError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const busy = saving || uploading
+  const [preparing, setPreparing] = useState(false)
+  const busy = saving || preparing || uploading
   const shared = form.visibility === 'community'
 
   function close() {
@@ -95,6 +96,7 @@ export function ExerciseFormDialog({
 
     setInvalidField(null)
     setSaving(true)
+    setPreparing(Boolean(demonstration.file))
     setSubmitError('')
     try {
       const clipUrl = demonstration.file ? await demonstration.getMedia(uploadExerciseMedia) : undefined
@@ -102,6 +104,7 @@ export function ExerciseFormDialog({
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'Could not save the exercise. Try again.')
     } finally {
+      setPreparing(false)
       setSaving(false)
     }
   }
@@ -187,7 +190,7 @@ export function ExerciseFormDialog({
             <div className="flex flex-wrap items-center justify-end gap-8">
               <Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
               <Button type="submit" className="grow sm:grow-0" disabled={busy || demonstration.cameraOpen}>
-                {saving ? 'Saving…' : editingId ? 'Save changes' : 'Create exercise'}
+                {preparing ? 'Preparing demonstration…' : saving ? 'Saving…' : editingId ? 'Save changes' : 'Create exercise'}
               </Button>
             </div>
           </footer>

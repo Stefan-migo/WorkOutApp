@@ -2,8 +2,14 @@ import type { Interval } from '@/types/workout'
 
 export const EXERCISE_MEDIA_PATH = '/api/exercise-media'
 export const PRIVATE_MEDIA_CACHE_CONTROL = 'private, no-store'
+/** Hard limit for the permanent demonstration. Enforced again by the media API. */
 export const MAX_EXERCISE_CLIP_BYTES = 3 * 1024 * 1024
+/** Optimization goal for long takes. Best effort, not a guarantee for every scene. */
+export const TARGET_EXERCISE_CLIP_BYTES = 2 * 1024 * 1024
+/** Local guard for the working capture only; never the size of a stored file. */
+export const MAX_EXERCISE_CAPTURE_BYTES = 15 * 1024 * 1024
 export const EXERCISE_CLIP_SECONDS = 30
+export const EXERCISE_CLIP_DURATION_TOLERANCE_SECONDS = 1
 export const EXERCISE_VIDEO_TYPES = new Set(['video/mp4', 'video/webm'])
 
 export function exerciseMediaUrl(id: string, video = false) {
