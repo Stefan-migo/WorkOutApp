@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useStats } from '../useStats'
 import { computeStats } from '../useStats'
+import { computePRs } from '@/lib/pr-engine'
 import type { Session, CompletedInterval } from '@/types/workout'
 
 function session(overrides: Partial<Session> & { startedAt: number }): Session {
@@ -9,7 +10,7 @@ function session(overrides: Partial<Session> & { startedAt: number }): Session {
     id: `s-${Math.random().toString(36).slice(2, 8)}`,
     type: 'workout',
     workoutId: 'w1',
-    intervals: [],
+    intervals: [interval(0)],
     ...overrides,
     completedAt: overrides.completedAt ?? overrides.startedAt + 1800,
   }
@@ -44,7 +45,54 @@ describe('computeStats', () => {
     const now = Date.parse('2026-12-03T23:30:00-03:00')
     const r = computeStats([session({ startedAt: now, intervals: [interval(600)] })], now, 'America/Argentina/Buenos_Aires')
     expect(r.sessionsThisWeek).toBe(1)
-    expect(r.weeklyVolume.at(-1)).toEqual({ weekLabel: '2026-W49', totalSeconds: 600 })
+    expect(r.weeklyVolume.at(-1)).toEqual({ weekLabel: '2026-W49', totalSeconds: 600, sessions: 1, reps: 0 })
+  })
+
+  it('excludes skipped, unmeasured sessions from all activity metrics', () => {
+    const now = Date.parse('2026-06-30T15:00:00Z')
+    const skipped = session({ type: 'free', startedAt: now, intervals: [interval(0, { completed: false, plannedDuration: 60 })] })
+    const r = computeStats([skipped], now, 'America/Argentina/Buenos_Aires')
+    expect(r.totalWorkouts).toBe(1)
+    expect(r.totalSessions).toBe(0)
+    expect(r.activeDays).toBe(0)
+    expect(r.currentStreak).toBe(0)
+    expect(r.originBreakdown).toEqual({ workout: 0, sequence: 0, free: 0 })
+  })
+
+  it('counts measured skipped fragments as evidence and registered time', () => {
+    const now = Date.parse('2026-06-30T15:00:00Z')
+    const fragment = session({ startedAt: now, intervals: [interval(17, { completed: false })] })
+    const r = computeStats([fragment], now, 'America/Argentina/Buenos_Aires')
+    expect(r.totalSessions).toBe(1)
+    expect(r.registeredSeconds).toBe(17)
+    expect(r.totalTimeSeconds).toBe(17)
+  })
+
+  it('counts free accumulated reps as activity without turning them into a PR', () => {
+    const now = Date.parse('2026-06-30T15:00:00Z')
+    const free = session({ type: 'free', startedAt: now, intervals: [interval(0, { actualReps: 40, amountKind: 'accumulated' })] })
+    const r = computeStats([free], now, 'America/Argentina/Buenos_Aires')
+    expect(r.totalSessions).toBe(1)
+    expect(r.activeDays).toBe(1)
+    expect(r.originBreakdown.free).toBe(1)
+    expect(r.registeredReps).toBe(40)
+    expect(r.registeredSeconds).toBe(0)
+    expect(r.timeCoverage.sessionsWithoutTime).toBe(1)
+    expect(computePRs([free])).toEqual([])
+  })
+
+  it('reconciles evidence sessions and weekly volume across origins without sequence double counting', () => {
+    const now = Date.parse('2026-06-30T15:00:00Z')
+    const logs = [
+      session({ type: 'workout', startedAt: now, intervals: [interval(60, { actualReps: 8 })] }),
+      session({ type: 'sequence', startedAt: now, intervals: [interval(30, { actualReps: 5 }), interval(0, { completed: false })] }),
+      session({ type: 'free', startedAt: now, intervals: [interval(0, { actualReps: 40 })] }),
+    ]
+    const r = computeStats(logs, now, 'America/Argentina/Buenos_Aires')
+    expect(r.totalSessions).toBe(3)
+    expect(r.originBreakdown).toEqual({ workout: 1, sequence: 1, free: 1 })
+    expect(Object.values(r.originBreakdown).reduce((a, b) => a + b, 0)).toBe(r.totalSessions)
+    expect(r.weeklyVolume.at(-1)).toEqual({ weekLabel: '2026-W27', totalSeconds: 90, sessions: 3, reps: 53 })
   })
 
   describe('empty state', () => {

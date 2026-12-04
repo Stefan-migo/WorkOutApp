@@ -67,6 +67,24 @@ export function registeredSeconds(intervals: CompletedInterval[]): number {
   return intervals.reduce((sum, i) => sum + Math.max(0, i.actualDuration), 0)
 }
 
+/** Reps actually performed in a completed work interval, independent of PR/set classification. */
+export function performedReps(
+  interval: CompletedInterval,
+  _sessionType: SessionType,
+): number {
+  return interval.type === 'work' && interval.completed === true
+    ? Math.max(0, interval.actualReps ?? 0)
+    : 0
+}
+
+/** Sum of performed reps, including accumulated free-training totals. */
+export function registeredPerformedReps(
+  intervals: CompletedInterval[],
+  sessionType: SessionType,
+): number {
+  return intervals.reduce((sum, interval) => sum + performedReps(interval, sessionType), 0)
+}
+
 /** Reps that were actually performed; skips and planned targets are excluded. */
 export function registeredReps(
   intervals: CompletedInterval[],
