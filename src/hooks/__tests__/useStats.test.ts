@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import { useStats } from '../useStats'
 import { computeStats } from '../useStats'
 import type { Session, CompletedInterval } from '@/types/workout'
 
@@ -26,6 +28,24 @@ function interval(actual: number, overrides?: Partial<CompletedInterval>): Compl
 }
 
 describe('computeStats', () => {
+  it('recomputes after local midnight without a session change', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-30T02:59:00Z')) // 23:59 in Buenos Aires
+    const sessions = [session({ startedAt: Date.parse('2026-06-30T02:30:00Z') })]
+    const { result } = renderHook(() => useStats(sessions))
+    expect(result.current.currentStreak).toBe(1)
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(result.current.currentStreak).toBe(0)
+    vi.useRealTimers()
+  })
+
+  it('buckets the late-evening session in its local week with an injected clock and zone', () => {
+    const now = Date.parse('2026-12-03T23:30:00-03:00')
+    const r = computeStats([session({ startedAt: now, intervals: [interval(600)] })], now, 'America/Argentina/Buenos_Aires')
+    expect(r.sessionsThisWeek).toBe(1)
+    expect(r.weeklyVolume.at(-1)).toEqual({ weekLabel: '2026-W49', totalSeconds: 600 })
+  })
+
   describe('empty state', () => {
     it('returns zeros and empty arrays for no sessions', () => {
       const now = new Date('2026-06-30T12:00:00Z')
