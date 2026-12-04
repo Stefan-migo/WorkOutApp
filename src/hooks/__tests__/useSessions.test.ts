@@ -17,6 +17,17 @@ vi.mock('@/context/AuthContext', () => ({
   useAuth: mockUseAuth,
 }))
 
+// Deterministic offline cache: these tests assert the hook's contract, never
+// whatever a previous test happened to leave in real localStorage.
+const { mockGetFallback, mockSetFallback } = vi.hoisted(() => ({
+  mockGetFallback: vi.fn(() => []),
+  mockSetFallback: vi.fn(),
+}))
+vi.mock('@/lib/supabase/offline-fallback', () => ({
+  getFallback: mockGetFallback,
+  setFallback: mockSetFallback,
+}))
+
 import { useSessions } from '../useSessions'
 
 // ── Helpers ────────────────────────────────────────────────────────
