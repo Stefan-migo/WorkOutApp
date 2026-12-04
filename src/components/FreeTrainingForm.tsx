@@ -27,6 +27,7 @@ export default function FreeTrainingForm({ session }: { session?: Session }) {
   const [date, setDate] = useState('')
   const [saving, setSaving] = useState(false)
   const [validationError, setValidationError] = useState('')
+  const [conflict, setConflict] = useState(false)
   const nextKey = useRef(session?.intervals.length ?? 1)
   const submitting = useRef(false)
   const sessionId = useRef<string | null>(null)
@@ -69,7 +70,9 @@ export default function FreeTrainingForm({ session }: { session?: Session }) {
 
     submitting.current = true
     setSaving(true)
+    setConflict(false)
     const id = session?.id ?? (sessionId.current ??= crypto.randomUUID())
+    const failureMessage = 'Could not save your training. Try again.'
     try {
       const training: Session = {
         id,
@@ -79,20 +82,32 @@ export default function FreeTrainingForm({ session }: { session?: Session }) {
         completedAt: session?.completedAt ?? startedAt,
         intervals,
       }
-      const saved = session
-        ? await updateSession(id, { title: training.title, intervals })
-        : await addSession(training)
-      if (saved) router.replace(`/history/${id}`)
-      else {
-        setValidationError('Could not save your training. Try again.')
-        submitting.current = false
-        setSaving(false)
+      if (session) {
+        // A conflicting edit must never overwrite: keep the draft and let the user reload.
+        const result = await updateSession(
+          id,
+          { title: training.title, intervals },
+          session.version,
+        )
+        if (result.ok) {
+          router.replace(`/history/${id}`)
+          return
+        }
+        if ('conflict' in result && result.conflict) setConflict(true)
+        else setValidationError(failureMessage)
+      } else {
+        const saved = await addSession(training)
+        if (saved) {
+          router.replace(`/history/${id}`)
+          return
+        }
+        setValidationError(failureMessage)
       }
     } catch {
-      submitting.current = false
-      setSaving(false)
-      setValidationError('Could not save your training. Try again.')
+      setValidationError(failureMessage)
     }
+    submitting.current = false
+    setSaving(false)
   }
 
   return (
@@ -125,6 +140,18 @@ export default function FreeTrainingForm({ session }: { session?: Session }) {
           </div>
         </fieldset>
         {(validationError || error) && <p role="alert" className="text-sm text-danger">{validationError || 'Could not save your training. Try again.'}</p>}
+        {conflict && (
+          <div role="alert" className="flex flex-col gap-2 rounded-control border border-warn/50 bg-warn/10 p-3 text-sm">
+            <p>This training changed somewhere else after you opened it. Your edits are still here.</p>
+            <button
+              type="button"
+              className="w-fit font-semibold text-accent underline"
+              onClick={() => router.replace(`/history/${session?.id}`)}
+            >
+              Reload the latest version
+            </button>
+          </div>
+        )}
         {session && <Link href={`/history/${session.id}`} className="text-sm font-semibold text-accent hover:underline">Cancel</Link>}
         <Button type="submit" size="lg" disabled={saving}>{saving ? 'Saving…' : session ? 'Save changes' : 'Save training'}</Button>
       </form>
