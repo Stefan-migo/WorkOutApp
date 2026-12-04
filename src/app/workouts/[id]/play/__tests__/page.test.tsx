@@ -282,6 +282,72 @@ describe('PlayWorkoutPage', () => {
       expect(mockAddSession.mock.calls[1]![0].id).toBe(mockAddSession.mock.calls[0]![0].id)
     })
 
+    it('natural completion records the exercise identity of a timed work interval', async () => {
+      mockWorkouts = [mockWorkout]
+      mockTimer.status = 'running'
+
+      const Page = (await import('../page')).default
+      render(<Page />)
+
+      fireEvent.click(screen.getByText('Start'))
+      // leave the prepare interval, then let the work interval finish on its own
+      await waitFor(() => expect(screen.getByLabelText('Skip interval')).toBeInTheDocument())
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+      act(() => { capturedOnComplete?.() })
+
+      mockTimer.timeLeft = 30
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+
+      await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+      const saved = mockAddSession.mock.calls[0]![0]
+      const work = saved.intervals.find((i: { intervalId: string }) => i.intervalId === 'i2')
+      expect(work?.exerciseId).toBe('ex1')
+      expect(work?.occurrenceId).toBeDefined()
+      expect(work?.completed).toBe(true)
+    })
+
+    it('skipping a timed work interval keeps its exercise identity', async () => {
+      mockWorkouts = [mockWorkout]
+      mockTimer.status = 'running'
+
+      const Page = (await import('../page')).default
+      render(<Page />)
+
+      fireEvent.click(screen.getByText('Start'))
+      await waitFor(() => expect(screen.getByLabelText('Skip interval')).toBeInTheDocument())
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+
+      await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+      const saved = mockAddSession.mock.calls[0]![0]
+      const work = saved.intervals.find((i: { intervalId: string }) => i.intervalId === 'i2')
+      expect(work?.exerciseId).toBe('ex1')
+      expect(work?.occurrenceId).toBeDefined()
+      expect(work?.completed).toBe(false)
+    })
+
+    it('gives every captured interval its own occurrence id', async () => {
+      mockWorkouts = [mockWorkout]
+      mockTimer.status = 'running'
+
+      const Page = (await import('../page')).default
+      render(<Page />)
+
+      fireEvent.click(screen.getByText('Start'))
+      await waitFor(() => expect(screen.getByLabelText('Skip interval')).toBeInTheDocument())
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+      fireEvent.click(screen.getByLabelText('Skip interval'))
+
+      await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+      const saved = mockAddSession.mock.calls[0]![0]
+      const ids = saved.intervals.map((i: { occurrenceId?: string }) => i.occurrenceId)
+      expect(ids).toHaveLength(3)
+      expect(ids.every((id: string | undefined) => id !== undefined)).toBe(true)
+      expect(new Set(ids).size).toBe(3)
+    })
+
     it('saves exactly one session for one execution even if completion fires twice', async () => {
       mockWorkouts = [mockWorkout]
       mockTimer.status = 'running'

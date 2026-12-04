@@ -48,6 +48,8 @@ export default function PlayWorkoutPage() {
   const payloadRef = useRef<Session | null>(null)
   const saveAttemptRef = useRef(false)
   const savedRef = useRef(false)
+  // intervalId repeats across cycles, so occurrences need their own monotonic identity.
+  const occurrenceRef = useRef(0)
   const [saveState, setSaveState] = useState<SaveState>('idle')
 
   const { settings } = usePlaybackSettings()
@@ -71,13 +73,16 @@ export default function PlayWorkoutPage() {
     }
     // natural completion — capture full planned duration
     if (interval) {
+      const occurrenceId = `${interval.id}#${occurrenceRef.current++}`
       setCompletedIntervals((prev) => [...prev, {
         intervalId: interval.id,
+        occurrenceId,
         title: interval.title,
         type: interval.type,
         plannedDuration: interval.duration,
         actualDuration: interval.duration,
         completed: true,
+        exerciseId: interval.exerciseId,
       }])
     }
     if (currentIdx < total - 1) {
@@ -129,13 +134,16 @@ export default function PlayWorkoutPage() {
     // capture partial actualDuration before timer.skip() resets timeLeft
     if (interval) {
       const elapsed = interval.duration - timer.timeLeft
+      const occurrenceId = `${interval.id}#${occurrenceRef.current++}`
       setCompletedIntervals((prev) => [...prev, {
         intervalId: interval.id,
+        occurrenceId,
         title: interval.title,
         type: interval.type,
         plannedDuration: interval.duration,
         actualDuration: Math.max(0, elapsed),
         completed: false,
+        exerciseId: interval.exerciseId,
       }])
     }
     skipRef.current = true
@@ -148,8 +156,10 @@ export default function PlayWorkoutPage() {
 
   function handleRepComplete(actualReps: number, weight?: number) {
     if (!interval) return
+    const occurrenceId = `${interval.id}#${occurrenceRef.current++}`
     setCompletedIntervals((prev) => [...prev, {
       intervalId: interval.id,
+      occurrenceId,
       title: interval.title,
       type: interval.type,
       plannedDuration: 0,
@@ -159,6 +169,7 @@ export default function PlayWorkoutPage() {
       actualReps,
       weight,
       exerciseId: interval.exerciseId,
+      amountKind: 'set',
     }])
     setShowRepDialog(false)
     if (currentIdx < total - 1) {
@@ -172,8 +183,10 @@ export default function PlayWorkoutPage() {
     if (!interval) return
     // completed: false — a skipped set was never executed, so it must not
     // count toward personal records. Planned values kept as reference.
+    const occurrenceId = `${interval.id}#${occurrenceRef.current++}`
     setCompletedIntervals((prev) => [...prev, {
       intervalId: interval.id,
+      occurrenceId,
       title: interval.title,
       type: interval.type,
       plannedDuration: 0,

@@ -140,3 +140,48 @@ describe('computePRs', () => {
     expect(hasStrength(pr)).toBe(false)
   })
 })
+
+describe('computePRs evidence rules', () => {
+  it('never turns an accumulated total into a set record', () => {
+    const s = session([
+      interval({ title: 'Push Up', amountKind: 'accumulated', actualReps: 40, weight: 20 }),
+    ])
+    expect(computePRs([s])).toEqual([])
+  })
+
+  it('never counts a skipped set as performed work', () => {
+    const s = session([
+      interval({ title: 'Bench Press', completed: false, plannedReps: 10, actualReps: 10, weight: 80 }),
+    ])
+    expect(computePRs([s])).toEqual([])
+  })
+
+  it('keeps two different catalog exercises with the same title apart', () => {
+    const s = session([
+      interval({ title: 'Row', exerciseId: 'ex1', actualReps: 10, weight: 60 }),
+      interval({ title: 'Row', exerciseId: 'ex2', actualReps: 5, weight: 40 }),
+    ])
+    const records = computePRs([s])
+    expect(records).toHaveLength(2)
+    expect(records.every((r) => r.identityUnknown !== true)).toBe(true)
+    expect(records.every((r) => r.identityUnknown === undefined)).toBe(true)
+  })
+
+  it('reports an unknown identity when the log carries no exerciseId', () => {
+    const s = session([interval({ title: 'Push Up', actualReps: 20 })])
+    expect(computePRs([s])).toEqual([
+      { exercise: 'Push Up', bestReps: 20, identityUnknown: true },
+    ])
+  })
+
+  it('counts only confirmed sets for reps, weight and estimated max', () => {
+    const s = session([
+      interval({ title: 'Squat', actualReps: 5, weight: 100 }),
+      interval({ title: 'Squat', completed: false, plannedReps: 12, actualReps: 12, weight: 140 }),
+    ])
+    const [record] = computePRs([s])
+    expect(record?.bestWeight).toBe(100)
+    expect(record?.bestReps).toBe(5)
+    expect(record?.bestE1RM).toBeCloseTo(100 * (1 + 5 / 30), 5)
+  })
+})
