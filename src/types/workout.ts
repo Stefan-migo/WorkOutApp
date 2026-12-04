@@ -67,6 +67,14 @@ export interface Sequence {
   updatedAt: number
 }
 
+/**
+ * How a stored quantity came to be.
+ * `accumulated` is a running total typed by the user (free training): 20 + 20 = 40
+ * reps is one total, not one set of 40. `set` is a single confirmed effort.
+ * Absent on older records; resolve it from the session type, never by guessing.
+ */
+export type AmountKind = 'accumulated' | 'set'
+
 // Phase 4: Calendar & Programming
 export interface DayAssignment {
   workoutId?: string
@@ -87,16 +95,29 @@ export interface WeekPlan {
 
 export interface CompletedInterval {
   intervalId: string
+  /**
+   * Unique per captured occurrence. `intervalId` repeats across cycles and sequence
+   * rounds, so it is not an occurrence key on its own.
+   */
+  occurrenceId?: string
   title: string
   type: IntervalType
   plannedDuration: number
+  /** Measured duration only. Planned time lives in `plannedDuration`. */
   actualDuration: number
   completed: boolean
   notes?: string
   exerciseId?: string // only for type='work'
+  /** Sequence provenance: which round this occurrence belongs to (0-based). */
+  roundIndex?: number
+  /** Sequence provenance: which workout of the sequence ran, captured once per occurrence. */
+  sequenceWorkoutId?: string
+  /** Snapshot of the workout title so the log stays legible if the template is gone. */
+  sequenceWorkoutTitle?: string
   plannedReps?: number
   actualReps?: number
   weight?: number
+  amountKind?: AmountKind
 }
 
 export interface Session {
