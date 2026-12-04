@@ -25,6 +25,44 @@ vi.mock('@/hooks/useExercises', () => ({
 afterEach(cleanup)
 
 // ===========================================================================
+// Save contract
+// ===========================================================================
+describe('WorkoutBuilder save contract', () => {
+  it('disables the action and shows Building… while persistence is in flight', async () => {
+    const WorkoutBuilder = (await import('../WorkoutBuilder')).default
+    render(<WorkoutBuilder onSave={() => {}} onCancel={() => {}} saving />)
+
+    const button = screen.getByRole('button', { name: 'Building…' })
+    expect(button).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled()
+  })
+
+  it('renders the save failure beside the actions', async () => {
+    const WorkoutBuilder = (await import('../WorkoutBuilder')).default
+    render(
+      <WorkoutBuilder
+        onSave={() => {}}
+        saveError="Could not save your workout. Your draft is still here. Please try again."
+      />,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not save your workout')
+  })
+
+  it('accepts an async onSave and calls it once per click', async () => {
+    const WorkoutBuilder = (await import('../WorkoutBuilder')).default
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    render(<WorkoutBuilder onSave={onSave} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Work' }))
+    const build = screen.queryByRole('button', { name: 'Build Workout' })
+    if (build && !(build as HTMLButtonElement).disabled) fireEvent.click(build)
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ===========================================================================
 // Pure function: expandCycle
 // ===========================================================================
 describe('expandCycle', () => {

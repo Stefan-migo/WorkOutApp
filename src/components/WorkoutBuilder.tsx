@@ -130,11 +130,14 @@ const PALETTE: PaletteBlock[] = [
 // Component
 // ---------------------------------------------------------------------------
 interface WorkoutBuilderProps {
-  onSave: (intervals: Interval[], title: string) => void
+  onSave: (intervals: Interval[], title: string) => void | Promise<void>
   onCancel?: () => void
+  /** Persistence in flight: the payload is already gone, competing actions must wait. */
+  saving?: boolean
+  saveError?: string | null
 }
 
-export default function WorkoutBuilder({ onSave, onCancel }: WorkoutBuilderProps) {
+export default function WorkoutBuilder({ onSave, onCancel, saving = false, saveError }: WorkoutBuilderProps) {
   const [title, setTitle] = useState('')
   const [items, setItems] = useState<BuilderItem[]>([])
   const [dragIndex, setDragIndex] = useState<number | null>(null)
@@ -274,11 +277,11 @@ export default function WorkoutBuilder({ onSave, onCancel }: WorkoutBuilderProps
     const flat: Interval[] = items.flatMap((item) =>
       isCycle(item) ? expandCycle(item) : [item],
     )
-    onSave(flat, title)
+    void onSave(flat, title)
   }
 
   const titleId = useId()
-  const canSave = items.length > 0
+  const canSave = items.length > 0 && !saving
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-24">
@@ -794,12 +797,19 @@ export default function WorkoutBuilder({ onSave, onCancel }: WorkoutBuilderProps
         </div>
       </div>
 
+      {saveError && (
+        <p role="alert" className="rounded-control bg-danger/10 p-3 text-sm text-fg-2">
+          {saveError}
+        </p>
+      )}
+
       {/* Action buttons */}
       <div className="flex gap-3">
         {onCancel && (
           <button
             onClick={onCancel}
-            className="flex-1 py-3 bg-surface border border-border text-fg-2 rounded-lg font-medium transition-colors hover:bg-surface font-label text-label-caps uppercase tracking-wider focus-visible:focus-ring"
+            disabled={saving}
+            className="flex-1 py-3 bg-surface border border-border text-fg-2 rounded-lg font-medium transition-colors hover:bg-surface disabled:text-muted font-label text-label-caps uppercase tracking-wider focus-visible:focus-ring"
           >
             Discard
           </button>
@@ -809,7 +819,7 @@ export default function WorkoutBuilder({ onSave, onCancel }: WorkoutBuilderProps
           disabled={!canSave}
           className="flex-1 py-3 bg-accent hover:bg-accent-hover disabled:bg-surface disabled:text-muted text-accent-on rounded-lg font-medium transition-colors font-label text-label-caps uppercase tracking-wider focus-visible:focus-ring"
         >
-          Build Workout
+          {saving ? 'Building…' : 'Build Workout'}
         </button>
       </div>
 
