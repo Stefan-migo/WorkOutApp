@@ -6,6 +6,10 @@ import { getFallback, setFallback } from '@/lib/supabase/offline-fallback'
 import { useAuth } from '@/context/AuthContext'
 import type { Session } from '@/types/workout'
 
+const SESSION_PAGE_SIZE = 1000
+// Generous safety bound: fail visibly rather than loop forever or return partial history.
+const MAX_SESSION_PAGES = 100
+
 function mapRowToSession(row: Record<string, unknown>): Session {
   return {
     id: row.id as string,
@@ -66,17 +70,37 @@ export function useSessions() {
     setError(null)
     const fallbackKey = `sessions.${user.id}`
 
-    const { data, error: fetchError } = await supabase
-      .from('sessions')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('started_at', { ascending: false })
+    const rows: Record<string, unknown>[] = []
+    let fetchError: { message: string } | null = null
+
+    for (let page = 0; page < MAX_SESSION_PAGES; page += 1) {
+      const from = page * SESSION_PAGE_SIZE
+      const { data, error: pageError } = await supabase
+        .from('sessions')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('started_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, from + SESSION_PAGE_SIZE - 1)
+
+      if (pageError) {
+        fetchError = pageError
+        break
+      }
+
+      const pageRows = (data ?? []) as Record<string, unknown>[]
+      rows.push(...pageRows)
+      if (pageRows.length < SESSION_PAGE_SIZE) break
+      if (page === MAX_SESSION_PAGES - 1) {
+        fetchError = { message: `Session history exceeded the maximum of ${MAX_SESSION_PAGES} pages; complete history was not loaded.` }
+      }
+    }
 
     if (fetchError) {
       setError(fetchError.message)
       setSessions(getFallback<Session>(fallbackKey))
     } else {
-      const mapped = (data ?? []).map(mapRowToSession)
+      const mapped = rows.map(mapRowToSession)
       setSessions(mapped)
       setFallback(fallbackKey, mapped)
     }
