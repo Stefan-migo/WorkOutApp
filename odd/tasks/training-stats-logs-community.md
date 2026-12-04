@@ -1,0 +1,84 @@
+# Baronda: training stats, logs, creation and community
+
+Feature branch `feat/training-stats-logs-community`. Source of requirements: `docs/prompt-training-stats-logs-community.md` (implementation prompt) and `docs/report-training-stats-logs-community.md` (diagnosis, verified against checkout `bbea642`).
+
+Delivered in five reviewable stages; each stage closes with its own work-unit commit.
+
+## Specs
+
+### S1 — Duplicados y guardados confirmados
+
+**S1.1 Build Workout** (verbatim from the prompt):
+> 1. Conserva un ID y createdAt estables por borrador/intención de creación; reutilízalos ante reintento. No deduzcas identidad del título.
+> 2. Introduce una guardia síncrona que impida doble entrada antes del siguiente render, y estado saving para el feedback visual. Haz explícito el contrato asíncrono de onSave y espera la persistencia.
+> 3. Deshabilita Build Workout y las acciones que compitan con el guardado. Muestra “Building…” o texto consistente con el resto de la aplicación.
+> 4. Navega al editor únicamente después de éxito confirmado. Ante false/error/excepción, conserva el borrador, informa el fallo y permite reintentar con el mismo ID. No liberes la guardia en el pequeño intervalo entre éxito y navegación.
+> 5. Apóyate en la identidad única persistida para idempotencia. No uses un timeout fijo ni solo debounce; eso no resuelve respuestas lentas o perdidas.
+
+**S1.2 Guardado automático de sesiones** (verbatim):
+> 1. Define un contrato de resultado coherente; distingue guardando, guardado y error. No marques guardado definitivo antes de confirmación.
+> 2. Crea una única identidad de sesión por ejecución y conserva el payload final para reintentos. Haz el guardado idempotente por identidad y usuario sin sobrescribir registros ajenos ni descartar ediciones posteriores por accidente.
+> 3. Navega solo al confirmar escritura. Ante error, muestra estado recuperable y acción de reintento con el mismo ID. Maneja rechazos de promesas.
+> 4. No generes logs adicionales por cada workout de una secuencia. Finish early conserva solamente evidencia realizada/fragmentos medidos; no marca el resto completo.
+> 5. Aclara el comportamiento al salir antes de terminar. No prometas recuperación tras recarga/cierre si no está implementada. No construyas un sistema de autosave por intervalo como requisito incidental.
+
+### S2 — Evidencia fiable para estadísticas
+
+Verbatim, Etapa 2 of the prompt (points 1-6): conservar `exerciseId` en todos los caminos de captura; conservar procedencia del workout/ronda en secuencias; modelar acumulado libre vs serie confirmada con compatibilidad hacia registros viejos; corregir el fallback de repeticiones en secuencias (`30 s` de timer con `duration` cero) sin inventar repeticiones; no atribuir IDs a históricos por coincidencia ambigua de nombre; actualizar mapeadores, exportaciones y fixtures si se agregan campos persistidos.
+
+### S3 — Incrementos al editar free training
+
+Verbatim, Etapa 3: acción secundaria “Add more” por fila con unidad heredada y preview “20 + 20 = 40 reps”; aplicar modifica el borrador y limpia el input; no persistir por clic ni reaplicar el incremento al guardar; `Save changes` actualiza el mismo `session.id`; `Cancel` descarta; validar enteros positivos, límites y overflow; acciones auxiliares `type=button`; reps con reps y segundos con segundos; no fusionar filas por nombre; total acumulado de 40 no es una serie de 40 ni dos series verificadas; concurrencia optimista con versión persistida o equivalente.
+
+### S4 — Stats alrededor de actividad real
+
+Verbatim, Etapa 4: contrato de métricas (sesiones con evidencia, cantidad de registros no de workouts internos, repeticiones efectivas, tiempo registrado con cobertura, ninguna conversión reps→segundos, una sola política de días/semanas locales con reloj inyectable, regresión reproducida 600 s con `now=2026-12-03T23:30:00-03:00` que debe terminar en W49 con 600, historial completo con paginación o agregación en servidor); UI con selector de período, filtro de origen, resumen, consistencia, volumen semanal separado, reparto por origen, “Qué entrenaste”, progreso por ejercicio en lugar de Personal Records como tarjeta principal, retiro de Work time share del resumen.
+
+### S5 — My / Community para workouts y secuencias
+
+Verbatim, Etapa 5: vistas My / Community coherentes con ejercicios; privado por defecto; compartir/despublicar explícitos con autor y estado; compartir no publica logs ni estadísticas; visitantes guardan copia privada editable y ejecutan desde la copia; editar/eliminar solo el propietario; publicaciones como snapshots versionados autocontenidos (secuencia preserva orden, repeticiones y snapshots de workouts con su estructura de intervalos); media solo con autorización y sin exponer URLs privadas; despublicar no borra logs ni copias; copia atómica o recuperable e idempotente con remapeo de IDs; RLS con políticas separadas de lectura y escritura verificando propiedad en `USING`/`WITH CHECK`; cachés particionadas por usuario y origen.
+
+### S6 — Fuera de alcance aprobado
+
+Verbatim: no implementar todavía un selector de plantilla en Log free training. `sessions_free_training_check` no se evade ni se elimina sin un modelo explícito.
+
+## Tasks
+
+| ID | Spec | Task | Route | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | S1.1 | Build Workout: draft estable, guardia síncrona, `onSave` asíncrono, navegación confirmada | inline | `913ad23` |
+| T2 | S1.2 | Contrato de guardado de sesión idempotente + estado recuperable y reintento en ambos reproductores | inline | `135dfde` |
+| T3 | S2 | `exerciseId` en todos los caminos de captura (timed, reps, skip, finish early) | pending | pending |
+| T4 | S2 | Procedencia de workout/ronda dentro de secuencias | pending | pending |
+| T5 | S2 | Acumulado libre vs serie confirmada, compatible con registros viejos | pending | pending |
+| T6 | S2 | Fallback de repeticiones en secuencias sin inventar reps y con tiempo real medido | pending | pending |
+| T7 | S2 | Identidad de ejercicio en históricos sin coincidencia ambigua de nombre | pending | pending |
+| T8 | S2 | Mapeadores, exportaciones y fixtures para campos nuevos | pending | pending |
+| T9 | S3 | Acción “Add more” en edición de free training | pending | pending |
+| T10 | S3 | Concurrencia optimista en edición de free training | pending | pending |
+| T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | pending | pending |
+| T12 | S4 | Contrato de métricas en `useStats` | pending | pending |
+| T13 | S4 | Historial completo: paginación o agregación en servidor | pending | pending |
+| T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | pending | pending |
+| T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | pending | pending |
+| T16 | S5 | Snapshots versionados autocontenidos y copia atómica idempotente | pending | pending |
+| T17 | S5 | UI My / Community, detalle, copia y caché particionada | pending | pending |
+| T18 | S5 | Verificación entre dos usuarios locales contra la base | pending | pending |
+
+## Log
+
+**L1** (user, verbatim):
+> E:\Proyectos\WorkOutApp\docs\prompt-training-stats-logs-community.md
+> E:\Proyectos\WorkOutApp\docs\report-training-stats-logs-community.md
+>
+> Revisa estos dos archivos son las modificaciones e implementaciones que necesitamos para este proyecto
+
+**L2** (decision, user-selected): arrancar por Etapa 1 y cerrar cada etapa como entrega revisable; Etapa 5 al final como feature propia.
+
+**L3** (evidence, review of the documents against checkout `bbea642`): 12 of 13 factual claims confirmed literally, 1 confirmed in substance with drifted line numbers. `npx vitest run src/hooks/__tests__/useStats.test.ts src/lib/__tests__/pr-engine.test.ts src/components/__tests__/StatsDashboard.test.tsx` → `1 failed | 36 passed`; failure is `StatsDashboard.test.tsx:137` (`getAllByText('10:00')`) with the weekly bar rendered at `height: 0px`. `saveWorkout` and `addSession` already return `Promise<boolean>`; the bug is that callers ignore the result.
+
+**L4** (decision, T1/T2 design): guided sessions switch from `insert` to `upsert(..., { onConflict: 'id', ignoreDuplicates: true })` so retries are no-ops keyed by identity, and an ID owned by another user can never be overwritten (the conflicting row is left untouched).
+
+**L5** (evidence, Etapa 1 delivered): `npx tsc --noEmit` clean. `npx vitest run` → 862 passed, 10 failed. The 10 failures are `useLocalStorage.test.ts` (6) and `export-data.test.ts` (4), all pre-existing: re-running them with `git stash push -- src/hooks src/app` fails identically on the untouched base, so they are an environment problem, not a regression from this stage. Etapa 1 added 12 behaviour tests (4 `NewWorkoutPage`, 3 `WorkoutBuilder`, 3 workout player, 2 sequence player) and rewrote 2 `useSessions` tests whose contract changed from `insert` to idempotent upsert.
+
+**L6** (evidence, S4 test is time-dependent): `StatsDashboard.test.tsx:137` failed at 23:55 local (`height: 0px`) and passed at 00:26 local with no code change, on a machine at UTC-4. The existing test cannot serve as the S4 regression because its outcome depends on the runner's clock and zone; S4 must add a determinism test with an injected clock and an explicit UTC-3 case before touching `last12WeekLabels`.

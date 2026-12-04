@@ -19,10 +19,14 @@ import { flattenWorkout } from '@/lib/interval-engine'
 import { getTotalRounds, getRoundAt, getProgress } from '@/lib/sequence-engine'
 import { getIntervalName } from '@/lib/interval-display'
 import type { CompletedInterval, Sequence } from '@/types/workout'
+import type { Session } from '@/types/workout'
 
 import { formatTime } from '@/lib/format'
 
 type Phase = 'idle' | 'active' | 'workout-summary' | 'complete'
+type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+
+const SAVE_FAILED_MESSAGE = 'Could not save this session. Your result is still here — try again.'
 
 export default function PlaySequencePage() {
   const router = useRouter()
@@ -55,7 +59,12 @@ export default function PlaySequencePage() {
   const [idbImageUrls, setIdbImageUrls] = useState<string[]>([])
   const startedAtRef = useRef(Date.now())
   const skipRef = useRef(false)
-  const sessionSavedRef = useRef(false)
+  // One identity per execution + its frozen payload: retries reuse both verbatim.
+  const sessionIdRef = useRef<string | null>(null)
+  const payloadRef = useRef<Session | null>(null)
+  const saveAttemptRef = useRef(false)
+  const savedRef = useRef(false)
+  const [saveState, setSaveState] = useState<SaveState>('idle')
 
   const roundInfo = sequence ? getRoundAt(sequence, roundIdx) : undefined
   const workout = roundInfo ? workouts.find((w) => w.id === roundInfo.workoutId) : undefined
@@ -169,21 +178,42 @@ export default function PlaySequencePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countdown])
 
-  // Save session on complete
+  // Save session on complete — one aggregated session, navigate only after confirmed
+  // persistence. Reads only refs, so retry and the phase effect share one flow.
+  async function saveSession() {
+    const payload = payloadRef.current
+    if (!payload || savedRef.current || saveAttemptRef.current) return
+    saveAttemptRef.current = true
+    setSaveState('saving')
+    try {
+      const saved = await addSession(payload)
+      if (!saved) {
+        saveAttemptRef.current = false
+        setSaveState('error')
+        return
+      }
+      savedRef.current = true
+      setSaveState('saved')
+      router.push(`/history/${payload.id}`)
+    } catch {
+      saveAttemptRef.current = false
+      setSaveState('error')
+    }
+  }
+
   useEffect(() => {
-    if (phase !== 'complete' || sessionSavedRef.current || !sequence) return
-    sessionSavedRef.current = true
-    const session = {
-      id: crypto.randomUUID(),
+    if (phase !== 'complete' || !sequence) return
+    payloadRef.current ??= {
+      id: (sessionIdRef.current ??= crypto.randomUUID()),
       type: 'sequence' as const,
       sequenceId: sequence.id,
       startedAt: startedAtRef.current,
       completedAt: Date.now(),
       intervals: completedIntervals,
     }
-    void Promise.resolve(addSession(session)).then(() => router.push(`/history/${session.id}`))
+    void saveSession()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase])
+  }, [phase, sequence])
 
   function handleStart() {
     unlock()
@@ -324,6 +354,9 @@ export default function PlaySequencePage() {
             >
               Start Sequence
             </button>
+            <p className="mt-3 text-sm text-timer-muted">
+              Leaving this page before you finish does not save the session.
+            </p>
           </>
         )}
 
@@ -416,7 +449,23 @@ export default function PlaySequencePage() {
               {completedIntervals.length} interval{completedIntervals.length !== 1 && 's'} across{' '}
               {totalRounds} round{totalRounds !== 1 && 's'}
             </p>
-            <p role="status" className="text-body-md text-timer-muted">Opening session summary…</p>
+            {saveState === 'error' ? (
+              <div className="flex flex-col items-center gap-3">
+                <p role="alert" className="font-body-md text-body-md text-timer-on">
+                  {SAVE_FAILED_MESSAGE}
+                </p>
+                <button
+                  onClick={() => void saveSession()}
+                  className="min-h-14 rounded-full bg-accent px-12 text-body-lg font-semibold text-accent-on transition-colors hover:bg-accent-hover focus-visible:focus-ring"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : (
+              <p role="status" className="text-body-md text-timer-muted">
+                {saveState === 'saved' ? 'Opening session summary…' : 'Saving your session…'}
+              </p>
+            )}
           </div>
         )}
       </div>

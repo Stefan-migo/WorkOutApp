@@ -19,9 +19,12 @@ import { formatDuration, formatTime } from '@/lib/format'
 import { getIntervalName } from '@/lib/interval-display'
 import type { CompletedInterval } from '@/types/workout'
 import type { Interval } from '@/types/workout'
-import type { Workout } from '@/types/workout'
+import type { Session, Workout } from '@/types/workout'
 
 type Phase = 'idle' | 'active' | 'complete'
+type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+
+const SAVE_FAILED_MESSAGE = 'Could not save this session. Your result is still here — try again.'
 
 export default function PlayWorkoutPage() {
   const { workouts, isLoading } = useWorkoutContext()
@@ -40,7 +43,12 @@ export default function PlayWorkoutPage() {
   const [showRepDialog, setShowRepDialog] = useState(false)
   const skipRef = useRef(false)
   const startedAtRef = useRef(Date.now())
-  const sessionSavedRef = useRef(false)
+  // One identity per execution + its frozen payload: retries reuse both verbatim.
+  const sessionIdRef = useRef<string | null>(null)
+  const payloadRef = useRef<Session | null>(null)
+  const saveAttemptRef = useRef(false)
+  const savedRef = useRef(false)
+  const [saveState, setSaveState] = useState<SaveState>('idle')
 
   const { settings } = usePlaybackSettings()
   const { beep, unlock } = useBeep(settings.sound)
@@ -184,19 +192,40 @@ export default function PlayWorkoutPage() {
     }
   }
 
-  // Save session on complete
+  // Save session on complete — navigate only after confirmed persistence.
+  // Reads only refs, so the retry button and the phase effect share one flow.
+  async function saveSession() {
+    const payload = payloadRef.current
+    if (!payload || savedRef.current || saveAttemptRef.current) return
+    saveAttemptRef.current = true
+    setSaveState('saving')
+    try {
+      const saved = await addSession(payload)
+      if (!saved) {
+        saveAttemptRef.current = false
+        setSaveState('error')
+        return
+      }
+      savedRef.current = true
+      setSaveState('saved')
+      router.push(`/history/${payload.id}`)
+    } catch {
+      saveAttemptRef.current = false
+      setSaveState('error')
+    }
+  }
+
   useEffect(() => {
-    if (phase !== 'complete' || sessionSavedRef.current) return
-    sessionSavedRef.current = true
-    const session = {
-      id: crypto.randomUUID(),
+    if (phase !== 'complete') return
+    payloadRef.current ??= {
+      id: (sessionIdRef.current ??= crypto.randomUUID()),
       type: 'workout' as const,
       workoutId: params.id,
       startedAt: startedAtRef.current,
       completedAt: Date.now(),
       intervals: completedIntervals,
     }
-    void Promise.resolve(addSession(session)).then(() => router.push(`/history/${session.id}`))
+    void saveSession()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase])
 
@@ -321,6 +350,9 @@ export default function PlayWorkoutPage() {
               >
                 Start
               </button>
+              <p className="text-sm text-timer-muted">
+                Leaving this page before you finish does not save the session.
+              </p>
             </>
           ) : (
             <>
@@ -328,7 +360,23 @@ export default function PlayWorkoutPage() {
               <p className="text-body-md text-timer-muted">
                 {completedIntervals.filter((step) => step.completed).length} of {total} steps completed
               </p>
-              <p role="status" className="text-body-md text-timer-muted">Opening session summary…</p>
+              {saveState === 'error' ? (
+                <div className="flex flex-col items-center gap-3">
+                  <p role="alert" className="text-body-md text-timer-on">
+                    {SAVE_FAILED_MESSAGE}
+                  </p>
+                  <button
+                    onClick={() => void saveSession()}
+                    className="min-h-14 rounded-full bg-accent px-12 text-body-lg font-semibold text-accent-on transition-colors hover:bg-accent-hover focus-visible:focus-ring"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <p role="status" className="text-body-md text-timer-muted">
+                  {saveState === 'saved' ? 'Opening session summary…' : 'Saving your session…'}
+                </p>
+              )}
             </>
           )}
         </div>

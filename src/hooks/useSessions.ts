@@ -122,14 +122,15 @@ export function useSessions() {
       }
       setError(null)
 
-      const table = supabase.from('sessions')
       const payload = toInsertPayload(session, user.id)
-      const { error: insertError } = await (session.type === 'free'
-        ? table.upsert(payload, { onConflict: 'id', ignoreDuplicates: true })
-        : table.insert(payload))
+      // Idempotent by identity for every session type: a retried save is a no-op that
+      // still reports success, and a row belonging to another user is never overwritten.
+      const { error: writeError } = await supabase
+        .from('sessions')
+        .upsert(payload, { onConflict: 'id', ignoreDuplicates: true })
 
-      if (insertError) {
-        setError(insertError.message)
+      if (writeError) {
+        setError(writeError.message)
         return false
       }
       await fetchSessions()
