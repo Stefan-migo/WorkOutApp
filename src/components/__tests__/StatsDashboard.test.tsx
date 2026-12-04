@@ -6,12 +6,26 @@ import type { Session } from '@/types/workout'
 
 // ponytail: mock supabase client + auth to avoid env vars and provider requirements
 const mockData = { data: [], error: null }
+// The session history now pages with two .order() calls plus .range(), so a
+// single-shot stub is not enough: this result is both chainable and awaitable.
+function queryResult(): any {
+  return {
+    data: [],
+    error: null,
+    order: () => queryResult(),
+    range: () => queryResult(),
+    single: () => queryResult(),
+    maybeSingle: () => queryResult(),
+    then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+      Promise.resolve({ data: [], error: null }).then(resolve, reject),
+  }
+}
 vi.mock('@/lib/supabase/client', () => ({
   createClient: vi.fn(() => ({
     from: vi.fn(() => ({
       select: vi.fn(() => ({
         eq: vi.fn(() => ({
-          order: vi.fn(() => mockData),
+          order: vi.fn(() => queryResult()),
           single: vi.fn(() => mockData),
           maybeSingle: vi.fn(() => mockData),
         })),

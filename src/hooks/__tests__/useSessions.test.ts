@@ -17,6 +17,17 @@ vi.mock('@/context/AuthContext', () => ({
   useAuth: mockUseAuth,
 }))
 
+// Deterministic offline cache: these tests assert the hook's contract, never
+// whatever a previous test happened to leave in real localStorage.
+const { mockGetFallback, mockSetFallback } = vi.hoisted(() => ({
+  mockGetFallback: vi.fn(() => []),
+  mockSetFallback: vi.fn(),
+}))
+vi.mock('@/lib/supabase/offline-fallback', () => ({
+  getFallback: mockGetFallback,
+  setFallback: mockSetFallback,
+}))
+
 import { useSessions } from '../useSessions'
 
 // ── Helpers ────────────────────────────────────────────────────────
@@ -26,6 +37,7 @@ function mockQueryBuilder(resolvesTo: { data: unknown; error: unknown }) {
     select: vi.fn(),
     eq: vi.fn(),
     order: vi.fn(),
+    range: vi.fn(),
     single: vi.fn(),
     upsert: vi.fn(),
     insert: vi.fn(),
@@ -41,6 +53,7 @@ function mockQueryBuilder(resolvesTo: { data: unknown; error: unknown }) {
   builder.select.mockReturnValue(builder)
   builder.eq.mockReturnValue(builder)
   builder.order.mockReturnValue(builder)
+  builder.range.mockReturnValue(builder)
   builder.single.mockReturnValue(builder)
   builder.upsert.mockReturnValue(builder)
   builder.insert.mockReturnValue(builder)
@@ -86,6 +99,49 @@ afterEach(() => {
 // ── Tests ──────────────────────────────────────────────────────────
 
 describe('useSessions', () => {
+  it('loads every page when the history exceeds one page', async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => ({ ...mockRow, id: `s-${i}` }))
+    const page2 = [{ ...mockRow, id: 's-last' }]
+    const first = mockQueryBuilder({ data: page1, error: null })
+    const second = mockQueryBuilder({ data: page2, error: null })
+    mockFrom.mockReturnValueOnce(first).mockReturnValueOnce(second)
+
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    expect(second.range).toHaveBeenCalledWith(1000, 1999)
+    expect(result.current.sessions.map((session) => session.id)).toEqual([...page1.map((row) => row.id), 's-last'])
+  })
+
+  it('stops after a single short page', async () => {
+    const qb = mockQueryBuilder({ data: [mockRow], error: null })
+    mockFrom.mockReturnValue(qb)
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(mockFrom).toHaveBeenCalledTimes(1)
+    expect(qb.range).toHaveBeenCalledWith(0, 999)
+  })
+
+  it('keeps the user filter on every page', async () => {
+    const first = mockQueryBuilder({ data: Array.from({ length: 1000 }, (_, i) => ({ ...mockRow, id: `s-${i}` })), error: null })
+    const second = mockQueryBuilder({ data: [], error: null })
+    mockFrom.mockReturnValueOnce(first).mockReturnValueOnce(second)
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(first.eq).toHaveBeenCalledWith('user_id', 'user-1')
+    expect(second.eq).toHaveBeenCalledWith('user_id', 'user-1')
+  })
+
+  it('reports an error instead of silently truncating when the source never ends', async () => {
+    const fullPage = Array.from({ length: 1000 }, (_, i) => ({ ...mockRow, id: `s-${i}` }))
+    mockFrom.mockImplementation(() => mockQueryBuilder({ data: fullPage, error: null }))
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.error).toMatch(/maximum.*pages/i)
+    expect(result.current.sessions).toEqual([])
+    expect(mockFrom).toHaveBeenCalledTimes(100)
+  })
+
   it('loads sessions on mount (happy path)', async () => {
     const qb = mockQueryBuilder({ data: [mockRow], error: null })
     mockFrom.mockReturnValue(qb)
