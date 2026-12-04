@@ -48,12 +48,12 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | --- | --- | --- | --- | --- |
 | T1 | S1.1 | Build Workout: draft estable, guardia síncrona, `onSave` asíncrono, navegación confirmada | inline | `913ad23` |
 | T2 | S1.2 | Contrato de guardado de sesión idempotente + estado recuperable y reintento en ambos reproductores | inline | `135dfde` |
-| T3 | S2 | `exerciseId` en todos los caminos de captura (timed, reps, skip, finish early) | pending | pending |
-| T4 | S2 | Procedencia de workout/ronda dentro de secuencias | pending | pending |
-| T5 | S2 | Acumulado libre vs serie confirmada, compatible con registros viejos | pending | pending |
-| T6 | S2 | Fallback de repeticiones en secuencias sin inventar reps y con tiempo real medido | pending | pending |
-| T7 | S2 | Identidad de ejercicio en históricos sin coincidencia ambigua de nombre | pending | pending |
-| T8 | S2 | Mapeadores, exportaciones y fixtures para campos nuevos | pending | pending |
+| T3 | S2 | `exerciseId` en todos los caminos de captura (timed, reps, skip, finish early) | inline + worker | `18ad6b6` |
+| T4 | S2 | Procedencia de workout/ronda dentro de secuencias | inline + worker | `18ad6b6` |
+| T5 | S2 | Acumulado libre vs serie confirmada, compatible con registros viejos | inline | `d2fa6d5` |
+| T6 | S2 | Fallback de repeticiones en secuencias sin inventar reps y con tiempo real medido | worker + fix inline | `18ad6b6` |
+| T7 | S2 | Identidad de ejercicio en históricos sin coincidencia ambigua de nombre | worker + tests inline | `d2fa6d5` |
+| T8 | S2 | Mapeadores, exportaciones y fixtures para campos nuevos | inline | `d2fa6d5` |
 | T9 | S3 | Acción “Add more” en edición de free training | pending | pending |
 | T10 | S3 | Concurrencia optimista en edición de free training | pending | pending |
 | T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | pending | pending |
@@ -82,3 +82,12 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 **L5** (evidence, Etapa 1 delivered): `npx tsc --noEmit` clean. `npx vitest run` → 862 passed, 10 failed. The 10 failures are `useLocalStorage.test.ts` (6) and `export-data.test.ts` (4), all pre-existing: re-running them with `git stash push -- src/hooks src/app` fails identically on the untouched base, so they are an environment problem, not a regression from this stage. Etapa 1 added 12 behaviour tests (4 `NewWorkoutPage`, 3 `WorkoutBuilder`, 3 workout player, 2 sequence player) and rewrote 2 `useSessions` tests whose contract changed from `insert` to idempotent upsert.
 
 **L6** (evidence, S4 test is time-dependent): `StatsDashboard.test.tsx:137` failed at 23:55 local (`height: 0px`) and passed at 00:26 local with no code change, on a machine at UTC-4. The existing test cannot serve as the S4 regression because its outcome depends on the runner's clock and zone; S4 must add a determinism test with an injected clock and an explicit UTC-3 case before touching `last12WeekLabels`.
+
+**L7** (evidence and decisions, Etapa 2 delivered):
+- T8 needed no mapper change: `mapRowToSession` passes `intervals` through as JSONB, so new optional fields persist and old rows keep resolving through the `resolveAmountKind` defaults. No migration was written and no stored value was rewritten.
+- Free-training capture still does not write `amountKind` explicitly; the resolver's free default supplies `accumulated`. Etapa 3 touches that surface anyway and will store it explicitly there.
+- First worker launch on T3/T4/T6/T7/T8 returned `partial` after starting only `pr-engine.ts`: ten files and three coupled behaviours was too much for one handoff. It was split into small launches (pr-engine finished inline, then one player each) and the work completed.
+- T7 RED is real but partial by nature: only 2 of the 5 new `pr-engine` tests fail against the old engine (accumulated totals and unknown identity); the skip and same-title-different-id cases already passed because the old code required `completed` and already keyed on `exerciseId` when present.
+- T3/T4 in the workout player were implemented before their tests, so RED was demonstrated afterwards by stashing the page: the 3 new tests fail against the unmodified player and pass after.
+- One pre-existing sequence test pinned the removed 30-second fallback by asserting timer controls on a reps work interval. It was rewritten to the new contract (Complete action, no timer) rather than deleted, because the guarantee it now holds is the one this stage introduces.
+- Full suite after Etapa 2: 890 passed, 10 failed; the same 10 pre-existing `useLocalStorage`/`export-data` failures. `npx tsc --noEmit` clean.
