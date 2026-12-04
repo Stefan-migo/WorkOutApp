@@ -46,8 +46,8 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 
 | ID | Spec | Task | Route | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1.1 | Build Workout: draft estable, guardia síncrona, `onSave` asíncrono, navegación confirmada | inline | pending |
-| T2 | S1.2 | Contrato de guardado de sesión idempotente + estado recuperable y reintento en ambos reproductores | inline | pending |
+| T1 | S1.1 | Build Workout: draft estable, guardia síncrona, `onSave` asíncrono, navegación confirmada | inline | `913ad23` |
+| T2 | S1.2 | Contrato de guardado de sesión idempotente + estado recuperable y reintento en ambos reproductores | inline | `135dfde` |
 | T3 | S2 | `exerciseId` en todos los caminos de captura (timed, reps, skip, finish early) | pending | pending |
 | T4 | S2 | Procedencia de workout/ronda dentro de secuencias | pending | pending |
 | T5 | S2 | Acumulado libre vs serie confirmada, compatible con registros viejos | pending | pending |
@@ -78,3 +78,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 **L3** (evidence, review of the documents against checkout `bbea642`): 12 of 13 factual claims confirmed literally, 1 confirmed in substance with drifted line numbers. `npx vitest run src/hooks/__tests__/useStats.test.ts src/lib/__tests__/pr-engine.test.ts src/components/__tests__/StatsDashboard.test.tsx` → `1 failed | 36 passed`; failure is `StatsDashboard.test.tsx:137` (`getAllByText('10:00')`) with the weekly bar rendered at `height: 0px`. `saveWorkout` and `addSession` already return `Promise<boolean>`; the bug is that callers ignore the result.
 
 **L4** (decision, T1/T2 design): guided sessions switch from `insert` to `upsert(..., { onConflict: 'id', ignoreDuplicates: true })` so retries are no-ops keyed by identity, and an ID owned by another user can never be overwritten (the conflicting row is left untouched).
+
+**L5** (evidence, Etapa 1 delivered): `npx tsc --noEmit` clean. `npx vitest run` → 862 passed, 10 failed. The 10 failures are `useLocalStorage.test.ts` (6) and `export-data.test.ts` (4), all pre-existing: re-running them with `git stash push -- src/hooks src/app` fails identically on the untouched base, so they are an environment problem, not a regression from this stage. Etapa 1 added 12 behaviour tests (4 `NewWorkoutPage`, 3 `WorkoutBuilder`, 3 workout player, 2 sequence player) and rewrote 2 `useSessions` tests whose contract changed from `insert` to idempotent upsert.
+
+**L6** (evidence, S4 test is time-dependent): `StatsDashboard.test.tsx:137` failed at 23:55 local (`height: 0px`) and passed at 00:26 local with no code change, on a machine at UTC-4. The existing test cannot serve as the S4 regression because its outcome depends on the runner's clock and zone; S4 must add a determinism test with an injected clock and an explicit UTC-3 case before touching `last12WeekLabels`.
