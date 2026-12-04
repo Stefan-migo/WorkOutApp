@@ -6,6 +6,8 @@ import {
   exerciseIdentity,
   registeredSeconds,
   registeredReps,
+  performedReps,
+  registeredPerformedReps,
 } from '../session-evidence'
 import type { CompletedInterval } from '@/types/workout'
 
@@ -124,5 +126,16 @@ describe('registered totals', () => {
   it('counts a free-training total as accumulated, not as a set', () => {
     const intervals = [interval({ actualReps: 40 })]
     expect(registeredReps(intervals, 'free')).toBe(0)
+  })
+
+  it('counts performed reps independently of confirmed-set PR eligibility', () => {
+    const accumulated = interval({ actualReps: 40 })
+    expect(performedReps(accumulated, 'free')).toBe(40)
+    expect(registeredPerformedReps([accumulated], 'free')).toBe(40)
+    expect(isConfirmedSet(accumulated, 'free')).toBe(false)
+  })
+
+  it('excludes skipped reps even when planned and actual values are present', () => {
+    expect(performedReps(interval({ completed: false, plannedReps: 12, actualReps: 12 }), 'workout')).toBe(0)
   })
 })

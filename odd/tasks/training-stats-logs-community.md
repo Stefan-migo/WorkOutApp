@@ -57,7 +57,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T9 | S3 | Acción “Add more” en edición de free training | inline | pending |
 | T10 | S3 | Concurrencia optimista en edición de free training | inline | pending |
 | T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | worker | `410a906` |
-| T12 | S4 | Contrato de métricas en `useStats` | pending | pending |
+| T12 | S4 | Contrato de métricas en `useStats` | worker | pending |
 | T13 | S4 | Historial completo: paginación o agregación en servidor | worker + fix inline | pending |
 | T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | pending | pending |
 | T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | pending | pending |
@@ -112,5 +112,12 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T13 chosen mechanism: client pagination, not a server aggregate. `supabase/config.toml` sets `max_rows = 1000`, so the previous single `select('*')` truncated a long history without any signal. `fetchSessions` now pages with `.range()` at 1000 rows, orders by `started_at` desc plus `id` asc as a deterministic tiebreaker, keeps `.eq('user_id')` on every page, stops on the first short page, and turns the 100-page safety bound into a visible error instead of partial data. On a mid-history error it falls back to the offline cache rather than presenting a truncated list as complete.
 - The query shape change broke `StatsDashboard.test.tsx`, whose supabase stub resolved after a single `.order()`. The stub is now chainable and awaitable. This is the shared-code consequence of the change and was fixed in the same unit.
 - Full suite under `TZ=UTC`: 910 passed, 10 failed (the same pre-existing pair of files), no unhandled errors.
+**L11** (decisions, T12 delivered):
+- Evidence rule: a session counts as activity when it has a completed work interval **or** any measured seconds. A session where everything was skipped and nothing was timed is not activity — it creates no active day and does not enter any count.
+- Two different rep questions are now answered by two different helpers on purpose: `isConfirmedSet`/`registeredReps` answer "is this one confirmed set?" for personal records, while `performedReps`/`registeredPerformedReps` answer "how many reps were actually done?" for statistics. A free-training total of 40 is 40 registered reps and still not a PR. Collapsing the two would either lose free training from stats or invent a 40-rep set.
+- `totalWorkouts` keeps its old name and meaning (loaded records) so the dashboard still compiles; `totalSessions` (evidence records) is the honest name and T14 switches the UI to it.
+- `weeklyVolume` buckets gained `sessions` and `reps` next to `totalSeconds`, so the chart can show one unit at a time without mixing seconds and reps on one axis.
+- `recentSessions` still lists the latest loaded records, not just evidence ones: it is a shortcut list, not a metric.
+- `performedReps` keeps a `sessionType` parameter it does not currently use. It is deliberate symmetry with the other helpers so a future rule that differs by session type does not need a signature change; flagged here so it is not mistaken for an oversight.
 - CI then rejected the pagination slice on one test: `reports an error instead of silently truncating when the source never ends` asserted the sessions were `[]`, but the error path returns the offline cache via `getFallback`, which reads real `localStorage`. That made the assertion depend on ambient storage — empty on this machine, populated on the CI runner. Fixed by mocking `@/lib/supabase/offline-fallback` in that test file, so the hook tests are deterministic everywhere. Second instance of the same lesson: a stats/history test must never depend on ambient state, whether the clock, the zone or a cache.
 - CI caught a defect in this very slice: the new midnight test called `useStats(sessions)` and therefore depended on the runner's zone, so it passed locally (UTC-3) and failed on the UTC CI runner. Fixed by making the zone injectable (`useStats(sessions, timeZone?)`), and verified by running the whole suite under `TZ=UTC` — the CI's zone — not only locally. Any future stats test must pin its zone explicitly.
