@@ -228,29 +228,57 @@ describe('useSessions', () => {
 
 
 describe('session updates', () => {
-  it('updates the existing session with ownership filters and persists the edited total', async () => {
-    const update = mockQueryBuilder({ data: { id: 's-1' }, error: null })
+  it('writes with the loaded version, bumps it and reports the new version', async () => {
+    const update = mockQueryBuilder({ data: [{ id: 's-1' }], error: null })
     mockFrom.mockReturnValueOnce(mockQueryBuilder({ data: [mockRow], error: null })).mockReturnValueOnce(update)
     const { result } = renderHook(() => useSessions())
     await waitFor(() => expect(result.current.isLoading).toBe(false))
     const intervals: Session['intervals'] = [{ intervalId: 'squats', title: 'Squats', type: 'work', plannedDuration: 0, actualDuration: 0, actualReps: 40, completed: true }]
     let saved: unknown
-    await act(async () => { saved = await result.current.updateSession('s-1', { title: 'Free training', intervals }) })
-    expect(saved).toBe(true)
-    expect(update.update).toHaveBeenCalledWith({ title: 'Free training', intervals })
+    await act(async () => { saved = await result.current.updateSession('s-1', { title: 'Free training', intervals }, 1) })
+    expect(saved).toEqual({ ok: true, version: 2 })
+    expect(update.update).toHaveBeenCalledWith({ title: 'Free training', intervals, version: 2 })
     expect(update.eq).toHaveBeenCalledWith('id', 's-1')
     expect(update.eq).toHaveBeenCalledWith('user_id', 'user-1')
-    expect(result.current.sessions[0]).toMatchObject({ startedAt: expectedSession.startedAt, intervals })
+    expect(update.eq).toHaveBeenCalledWith('version', 1)
+    expect(result.current.sessions[0]).toMatchObject({ intervals, version: 2 })
   })
 
-  it('reports failure without changing local data when the update fails', async () => {
+  it('reports a conflict instead of overwriting when the stored version moved', async () => {
+    const update = mockQueryBuilder({ data: [], error: null })
+    mockFrom.mockReturnValueOnce(mockQueryBuilder({ data: [mockRow], error: null })).mockReturnValueOnce(update)
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    const intervals: Session['intervals'] = [{ intervalId: 'squats', title: 'Squats', type: 'work', plannedDuration: 0, actualDuration: 0, actualReps: 40, completed: true }]
+    let saved: unknown
+    await act(async () => { saved = await result.current.updateSession('s-1', { intervals }, 1) })
+    expect(saved).toEqual({ ok: false, conflict: true })
+    // the stale draft must not replace what is stored
+    expect(result.current.sessions[0]).toEqual(expectedSession)
+  })
+
+  it('reports a real failure as an error without changing local data', async () => {
     mockFrom.mockReturnValueOnce(mockQueryBuilder({ data: [mockRow], error: null })).mockReturnValueOnce(mockQueryBuilder({ data: null, error: { message: 'Update failed' } }))
     const { result } = renderHook(() => useSessions())
     await waitFor(() => expect(result.current.isLoading).toBe(false))
     let saved: unknown
     await act(async () => { saved = await result.current.updateSession('s-1', { intervals: [] }) })
-    expect(saved).toBe(false)
+    expect(saved).toEqual({ ok: false, error: 'Update failed' })
     expect(result.current.error).toBe('Update failed')
     expect(result.current.sessions[0]).toEqual(expectedSession)
+  })
+
+  it('exposes the stored version and never sends a stale one on a new session', async () => {
+    const versionedRow = { ...mockRow, id: 's-v1', version: 1 }
+    const write = mockQueryBuilder({ data: null, error: null })
+    mockFrom
+      .mockReturnValueOnce(mockQueryBuilder({ data: [versionedRow], error: null }))
+      .mockReturnValueOnce(write)
+      .mockReturnValueOnce(mockQueryBuilder({ data: [], error: null }))
+    const { result } = renderHook(() => useSessions())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.sessions[0]?.version).toBe(1)
+    await result.current.addSession({ ...expectedSession, id: 's-2' })
+    expect((write.upsert as any).mock.calls[0][0]).not.toHaveProperty('version')
   })
 })

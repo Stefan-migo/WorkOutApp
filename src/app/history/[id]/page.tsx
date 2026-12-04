@@ -60,15 +60,19 @@ export default function SessionDetailPage() {
   // NOTE: all hooks run BEFORE the conditional return below (Rules of Hooks — was broken once)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const [editConflict, setEditConflict] = useState(false)
 
   const handleSaveInterval = useCallback(
     async (index: number, patch: Partial<CompletedInterval>) => {
       if (!session || saving) return
       setSaving(true)
+      setEditConflict(false)
       const updated = updateCompletedInterval(session.intervals, index, patch)
-      await updateSession(session.id, { intervals: updated })
+      const result = await updateSession(session.id, { intervals: updated }, session.version)
       setSaving(false)
-      setEditingIndex(null)
+      // A conflict keeps the editor open: overwriting would silently destroy the other edit.
+      if (result.ok) setEditingIndex(null)
+      else if ('conflict' in result && result.conflict) setEditConflict(true)
     },
     [session, saving, updateSession],
   )
@@ -262,13 +266,20 @@ export default function SessionDetailPage() {
           const editingWorkCount =
             session.intervals.slice(0, editingIndex).filter((i) => i.type === 'work').length + 1
           return (
-            <IntervalEditModal
-              interval={editingIntv}
-              title={getIntervalName(editingIntv, editingWorkCount)}
-              typeLabel={TYPE_LABELS[editingIntv.type]}
-              onSave={(patch) => handleSaveInterval(editingIndex, patch)}
-              onClose={() => setEditingIndex(null)}
-            />
+            <>
+              {editConflict && (
+                <p role="alert" className="mb-4 rounded-control border border-warn/50 bg-warn/10 p-3 text-sm text-fg-2">
+                  This session changed somewhere else after you opened it. Reload the page before editing again.
+                </p>
+              )}
+              <IntervalEditModal
+                interval={editingIntv}
+                title={getIntervalName(editingIntv, editingWorkCount)}
+                typeLabel={TYPE_LABELS[editingIntv.type]}
+                onSave={(patch) => handleSaveInterval(editingIndex, patch)}
+                onClose={() => setEditingIndex(null)}
+              />
+            </>
           )
         })()}
     </div>
