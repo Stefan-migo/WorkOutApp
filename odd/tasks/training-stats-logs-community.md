@@ -60,7 +60,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T12 | S4 | Contrato de métricas en `useStats` | worker | pending |
 | T13 | S4 | Historial completo: paginación o agregación en servidor | worker + fix inline | pending |
 | T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | worker + inline | 4 slices |
-| T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | pending | pending |
+| T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | inline | pending |
 | T16 | S5 | Snapshots versionados autocontenidos y copia atómica idempotente | pending | pending |
 | T17 | S5 | UI My / Community, detalle, copia y caché particionada | pending | pending |
 | T18 | S5 | Verificación entre dos usuarios locales contra la base | pending | pending |
@@ -112,6 +112,18 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T13 chosen mechanism: client pagination, not a server aggregate. `supabase/config.toml` sets `max_rows = 1000`, so the previous single `select('*')` truncated a long history without any signal. `fetchSessions` now pages with `.range()` at 1000 rows, orders by `started_at` desc plus `id` asc as a deterministic tiebreaker, keeps `.eq('user_id')` on every page, stops on the first short page, and turns the 100-page safety bound into a visible error instead of partial data. On a mid-history error it falls back to the offline cache rather than presenting a truncated list as complete.
 - The query shape change broke `StatsDashboard.test.tsx`, whose supabase stub resolved after a single `.order()`. The stub is now chainable and awaitable. This is the shared-code consequence of the change and was fixed in the same unit.
 - Full suite under `TZ=UTC`: 910 passed, 10 failed (the same pre-existing pair of files), no unhandled errors.
+**L15** (decisions and evidence, Etapa 5 slice 1 delivered — schema, RLS and data layer):
+- One `publications` table rather than a social platform: `kind`, `visibility`, `version`, an author name, the source draft id, and a self-contained `snapshot` jsonb. `security invoker` copy function, no extra tables.
+- Snapshot contract, documented in the migration: a workout publication carries its intervals; a sequence publication carries `order` (the author's order, including a repeated routine) plus `workouts` keyed by original id (one snapshot per distinct routine). That split is what lets a copy preserve order without duplicating routines.
+- RLS is four policies with no join to another table, so there is no recursion and no path where a private draft becomes visible through a relationship. Read: `visibility = 'community' or owner_id = auth.uid()`. Write: `owner_id = auth.uid()` in both `USING` and `WITH CHECK`.
+- Deletes of the author's draft cannot break anything: `source_workout_id`/`source_sequence_id` are intentionally **not** foreign keys, and `copied_from_publication` on copies uses `on delete set null`.
+- Copying goes through `copy_publication_to_library(uuid)`, one transaction, idempotent through partial unique indexes on `(user_id, copied_from_publication)`. It is `security invoker`, so every insert still passes the caller's RLS and a copy can only land in the caller's own library; a private publication of someone else reads as not found instead of leaking.
+- Unpublish is an update to `visibility = 'private'`, never a delete: existing copies and logs stay, discovery and future access stop.
+- The spec's cache-isolation finding is fixed here: `useWorkouts`/`useSequences` used the generic fallback keys `workouts`/`sequences`, so one account's cached library could be served to another on the same device. They are now `workouts.<user id>` / `sequences.<user id>`, matching what `useSessions` already did.
+- The migration was applied to the linked database and verified with `supabase migration list` (`20261204150000` in Local and Remote), so the SQL and the plpgsql function compile server-side.
+- 9 hook tests covering the snapshot builders (including a repeated routine and a deleted dependency), publish-then-republish version bump, scope separation between community and mine, unpublish without delete, and RPC success/failure. Full suite under `TZ=UTC`: 950 passed with the same 10 pre-existing failures.
+- Remaining Etapa 5 work: the My/Community UI with detail, save-to-library and execution from the copy, and the two-user RLS verification.
+
 **L14** (evidence, T14 slice 3 delivered — UI points 6 and 7; T14 complete):
 - New `src/lib/training-insights.ts` produces per-exercise progress and performed-routine summaries from the same evidence rules: frequency counts one session per exercise even when it appears in several sets, quantities accumulate, and `summarizeRoutines` counts a sequence once per session rather than once per workout inside it.
 - The Personal Records defect is closed at the source: `bestSet` takes weight **and** reps from the same interval in the same session, picks by highest weight then most reps, and carries its own date and log link. A mark can no longer read as 120 kg × 15 reps assembled from two different sets. Cardio duration is deliberately not a mark, and no e1RM is computed or shown.

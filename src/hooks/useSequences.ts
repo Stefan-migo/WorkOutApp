@@ -55,11 +55,11 @@ export function useSequences() {
 
     if (fetchError) {
       setError(fetchError.message)
-      setSequences(getFallback<Sequence>('sequences'))
+      setSequences(getFallback<Sequence>(`sequences.${user.id}`))
     } else {
       const mapped = (data ?? []).map(mapRowToSequence)
       setSequences(mapped)
-      setFallback('sequences', mapped)
+      setFallback(`sequences.${user.id}`, mapped)
     }
     setIsLoading(false)
   }, [user, supabase])

@@ -136,6 +136,42 @@ export interface Session {
   version?: number
 }
 
+/** One workout inside a published sequence, snapshotted so a copy never depends on the original. */
+export interface PublicationWorkoutSnapshot {
+  title: string
+  description?: string
+  imageUrl?: string
+  intervals: Interval[]
+}
+
+export type PublicationSnapshot =
+  | { title: string; description?: string; imageUrl?: string; intervals: Interval[] }
+  | {
+    title: string
+    description?: string
+    repeatCount: number
+    /** Original routine ids in the author's order, including a repeated routine. */
+    order: string[]
+    /** One snapshot per distinct routine, keyed by original id. */
+    workouts: Record<string, PublicationWorkoutSnapshot>
+  }
+
+export interface Publication {
+  id: string
+  ownerId: string
+  kind: 'workout' | 'sequence'
+  title: string
+  description?: string
+  authorName?: string
+  visibility: 'community' | 'private'
+  version: number
+  snapshot: PublicationSnapshot
+  sourceWorkoutId?: string
+  sourceSequenceId?: string
+  createdAt: number
+  updatedAt: number
+}
+
 export interface ProgramTemplate {
   id: string
   title: string

@@ -55,11 +55,11 @@ export function useWorkouts() {
 
     if (fetchError) {
       setError(fetchError.message)
-      setWorkouts(getFallback<Workout>('workouts'))
+      setWorkouts(getFallback<Workout>(`workouts.${user.id}`))
     } else {
       const mapped = (data ?? []).map(mapRowToWorkout)
       setWorkouts(mapped)
-      setFallback('workouts', mapped)
+      setFallback(`workouts.${user.id}`, mapped)
     }
     setIsLoading(false)
   }, [user, supabase])
