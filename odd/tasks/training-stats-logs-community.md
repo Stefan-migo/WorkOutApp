@@ -54,8 +54,8 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T6 | S2 | Fallback de repeticiones en secuencias sin inventar reps y con tiempo real medido | worker + fix inline | `18ad6b6` |
 | T7 | S2 | Identidad de ejercicio en históricos sin coincidencia ambigua de nombre | worker + tests inline | `d2fa6d5` |
 | T8 | S2 | Mapeadores, exportaciones y fixtures para campos nuevos | inline | `d2fa6d5` |
-| T9 | S3 | Acción “Add more” en edición de free training | pending | pending |
-| T10 | S3 | Concurrencia optimista en edición de free training | pending | pending |
+| T9 | S3 | Acción “Add more” en edición de free training | inline | pending |
+| T10 | S3 | Concurrencia optimista en edición de free training | inline | pending |
 | T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | pending | pending |
 | T12 | S4 | Contrato de métricas en `useStats` | pending | pending |
 | T13 | S4 | Historial completo: paginación o agregación en servidor | pending | pending |
@@ -91,3 +91,12 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T3/T4 in the workout player were implemented before their tests, so RED was demonstrated afterwards by stashing the page: the 3 new tests fail against the unmodified player and pass after.
 - One pre-existing sequence test pinned the removed 30-second fallback by asserting timer controls on a reps work interval. It was rewritten to the new contract (Complete action, no timer) rather than deleted, because the guarantee it now holds is the one this stage introduces.
 - Full suite after Etapa 2: 890 passed, 10 failed; the same 10 pre-existing `useLocalStorage`/`export-data` failures. `npx tsc --noEmit` clean.
+
+**L8** (evidence and decisions, Etapa 3 delivered):
+- The concurrency mechanism was a human decision. Chosen: `sessions.version integer not null default 1` plus a conditional update (`where id = ? and user_id = ? and version = ?`, writing `version = expected + 1`). Rejected: hashing the `intervals` JSON (detects the conflict only at write time and hides the token) and `updated_at` as a witness (two writes in the same millisecond are indistinguishable).
+- Conflict is detected from a zero-row result on the conditional update, not from an error string. `updateSession` now returns `{ ok: true, version } | { ok: false, conflict: true } | { ok: false, error }` instead of a boolean, and both callers were updated in the same unit so the tree stays coherent.
+- The migration was **written but not applied**: no local Supabase stack runs in this environment, so the SQL is reviewed and re-runnable (`add column if not exists`) but its effect on a live database is unverified. Applying it is a remaining step before this edit path can be exercised end to end.
+- "Add more" applies the increment to the draft total instead of keeping a pending delta, so `Save changes` cannot replay it. That is why 20 + 20 persists 40 and not 60.
+- Worker launches for this stage were blocked twice by the allowed-surface contract (first an undersized list, then a replacement section that cannot extend it). The stage was implemented inline instead: 7 files, one coherent behaviour change.
+- `FreeTrainingForm` tests now pass the session version as the third `updateSession` argument, and the `session` fixture carries `version: 3`.
+- Full suite after Etapa 3: 899 passed, 10 failed; the same 10 pre-existing `useLocalStorage`/`export-data` failures. `npx tsc --noEmit` clean.
