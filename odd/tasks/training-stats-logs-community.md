@@ -56,7 +56,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T8 | S2 | Mapeadores, exportaciones y fixtures para campos nuevos | inline | `d2fa6d5` |
 | T9 | S3 | Acción “Add more” en edición de free training | inline | pending |
 | T10 | S3 | Concurrencia optimista en edición de free training | inline | pending |
-| T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | pending | pending |
+| T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | worker | `410a906` |
 | T12 | S4 | Contrato de métricas en `useStats` | pending | pending |
 | T13 | S4 | Historial completo: paginación o agregación en servidor | pending | pending |
 | T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | pending | pending |
@@ -100,3 +100,13 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - Worker launches for this stage were blocked twice by the allowed-surface contract (first an undersized list, then a replacement section that cannot extend it). The stage was implemented inline instead: 7 files, one coherent behaviour change.
 - `FreeTrainingForm` tests now pass the session version as the third `updateSession` argument, and the `session` fixture carries `version: 3`.
 - Full suite after Etapa 3: 899 passed, 10 failed; the same 10 pre-existing `useLocalStorage`/`export-data` failures. `npx tsc --noEmit` clean.
+
+**L9** (evidence, T11 delivered):
+- The original defect was reproduced against the pre-fix code before the fix, not just asserted: the old `last12WeekLabels` was transcribed verbatim from `HEAD` and run on a machine in `America/Buenos_Aires`. Noon 2026-12-03 → last bar `2026-W49`, session week present. 23:30 the same day → last bar `2026-W48`, session week **absent**. The new helper returns `2026-W49` for both.
+- Design: `src/lib/stats-time.ts` reads calendar parts through `Intl` with an explicit IANA zone, derives the Monday from the local date key, and computes the ISO label from that local week. Nothing mixes local and UTC accessors, so the result is independent of the machine's zone.
+- `computeStats(sessions, now, timeZone)` now takes the clock and zone as parameters with runtime defaults, which is what makes the regression testable without faking the machine clock.
+- Day-change freshness: a timeout scheduled to the next local midnight (binary search on the date key, so DST cannot break it) plus a `visibilitychange` refresh. No polling loop.
+- Streak semantics deliberately unchanged: it still requires activity today. Changing it is a product decision, not a side effect of this fix.
+- Focused suites: 21 tests green, `npx tsc --noEmit` clean.
+- The time-of-day-dependent `StatsDashboard.test.tsx` expectation remains as-is; it is not a valid regression and is addressed in T14, not here.
+- CI caught a defect in this very slice: the new midnight test called `useStats(sessions)` and therefore depended on the runner's zone, so it passed locally (UTC-3) and failed on the UTC CI runner. Fixed by making the zone injectable (`useStats(sessions, timeZone?)`), and verified by running the whole suite under `TZ=UTC` — the CI's zone — not only locally. Any future stats test must pin its zone explicitly.

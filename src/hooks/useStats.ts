@@ -1,8 +1,8 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@/types/workout'
-import { localDateKey } from '@/lib/calendar-utils'
+import { lastNWeekLabels, localDateKey, localWeekLabel, resolveTimeZone } from '@/lib/stats-time'
 
 export interface StatsData {
   totalWorkouts: number
@@ -13,59 +13,37 @@ export interface StatsData {
   recentSessions: Session[]
 }
 
-/** ISO week label like "2026-W27" for a given date. */
-function getISOWeekLabel(date: Date): string {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
-  const dayNum = d.getUTCDay() || 7
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum)
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
-  const weekNum = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
-  return `${d.getUTCFullYear()}-W${String(weekNum).padStart(2, '0')}`
-}
-
-/** Build the last 12 ISO week labels ending at the week containing `now`. */
-function last12WeekLabels(now: Date): string[] {
-  const labels: string[] = []
-  const d = new Date(now)
-  // Move to Monday of the current ISO week
-  const day = d.getUTCDay() || 7
-  d.setUTCDate(d.getUTCDate() - day + 1)
-
-  for (let i = 0; i < 12; i++) {
-    labels.unshift(getISOWeekLabel(d))
-    d.setUTCDate(d.getUTCDate() - 7)
-  }
-  return labels
-}
-
-export function computeStats(sessions: Session[], now: Date = new Date()): StatsData {
+export function computeStats(sessions: Session[], now: Date | number = Date.now(), timeZone: string = resolveTimeZone()): StatsData {
+  const nowMs = typeof now === 'number' ? now : now.getTime()
   const totalWorkouts = sessions.length
   const totalTimeSeconds = sessions.reduce((sum, s) => sum + s.intervals.reduce((sum, i) => sum + i.actualDuration, 0), 0)
 
   // Streak: consecutive local calendar days with at least one session.
   const sessionDates = new Set(
-    sessions.map((s) => localDateKey(new Date(s.startedAt))),
+    sessions.map((s) => localDateKey(s.startedAt, timeZone)),
   )
 
   let streak = 0
-  const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  while (sessionDates.has(localDateKey(cursor))) {
+  let cursor = localDateKey(nowMs, timeZone)
+  while (sessionDates.has(cursor)) {
     streak++
-    cursor.setDate(cursor.getDate() - 1)
+    const [year, month, day] = cursor.split('-').map(Number)
+    const previous = new Date(Date.UTC(year!, month! - 1, day! - 1))
+    cursor = `${String(previous.getUTCFullYear()).padStart(4, '0')}-${String(previous.getUTCMonth() + 1).padStart(2, '0')}-${String(previous.getUTCDate()).padStart(2, '0')}`
   }
 
   // Sessions this ISO week
-  const currentWeekLabel = getISOWeekLabel(now)
+  const currentWeekLabel = localWeekLabel(nowMs, timeZone)
   const sessionsThisWeek = sessions.filter(
-    (s) => getISOWeekLabel(new Date(s.startedAt)) === currentWeekLabel,
+    (s) => localWeekLabel(s.startedAt, timeZone) === currentWeekLabel,
   ).length
 
   // Weekly volume: last 12 ISO weeks
-  const labels = last12WeekLabels(now)
+  const labels = lastNWeekLabels(12, nowMs, timeZone)
   const volumeByWeek = new Map<string, number>()
   for (const label of labels) volumeByWeek.set(label, 0)
   for (const s of sessions) {
-    const label = getISOWeekLabel(new Date(s.startedAt))
+    const label = localWeekLabel(s.startedAt, timeZone)
     if (volumeByWeek.has(label)) {
       volumeByWeek.set(label, volumeByWeek.get(label)! + s.intervals.reduce((sum, i) => sum + i.actualDuration, 0))
     }
@@ -90,6 +68,30 @@ export function computeStats(sessions: Session[], now: Date = new Date()): Stats
   }
 }
 
-export function useStats(sessions: Session[]): StatsData {
-  return useMemo(() => computeStats(sessions), [sessions])
+export function useStats(sessions: Session[], injectedTimeZone?: string): StatsData {
+  const timeZone = useMemo(() => injectedTimeZone ?? resolveTimeZone(), [injectedTimeZone])
+  const [todayKey, setTodayKey] = useState(() => localDateKey(Date.now(), timeZone))
+
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>
+    const refresh = () => setTodayKey(localDateKey(Date.now(), timeZone))
+    const schedule = () => {
+      const now = Date.now()
+      const today = localDateKey(now, timeZone)
+      let low = now + 1
+      let high = now + 36 * 60 * 60 * 1000
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2)
+        if (localDateKey(mid, timeZone) === today) low = mid + 1
+        else high = mid
+      }
+      timeout = setTimeout(() => { refresh(); schedule() }, Math.max(1, low - now))
+    }
+    const onVisibility = () => { if (document.visibilityState === 'visible') refresh() }
+    schedule()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => { clearTimeout(timeout); document.removeEventListener('visibilitychange', onVisibility) }
+  }, [timeZone])
+
+  return useMemo(() => computeStats(sessions, Date.now(), timeZone), [sessions, timeZone, todayKey])
 }
