@@ -63,7 +63,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | inline | pending |
 | T16 | S5 | Snapshots versionados autocontenidos y copia atómica idempotente | pending | pending |
 | T17 | S5 | UI My / Community, detalle, copia y caché particionada | inline | pending |
-| T18 | S5 | Verificación entre dos usuarios locales contra la base | pending | pending |
+| T18 | S5 | Verificación entre dos usuarios locales contra la base | inline | pending |
 
 ## Log
 
@@ -112,6 +112,12 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T13 chosen mechanism: client pagination, not a server aggregate. `supabase/config.toml` sets `max_rows = 1000`, so the previous single `select('*')` truncated a long history without any signal. `fetchSessions` now pages with `.range()` at 1000 rows, orders by `started_at` desc plus `id` asc as a deterministic tiebreaker, keeps `.eq('user_id')` on every page, stops on the first short page, and turns the 100-page safety bound into a visible error instead of partial data. On a mid-history error it falls back to the offline cache rather than presenting a truncated list as complete.
 - The query shape change broke `StatsDashboard.test.tsx`, whose supabase stub resolved after a single `.order()`. The stub is now chainable and awaitable. This is the shared-code consequence of the change and was fixed in the same unit.
 - Full suite under `TZ=UTC`: 910 passed, 10 failed (the same pre-existing pair of files), no unhandled errors.
+**L17** (evidence, the three follow-ups closed):
+- **RLS verified against a real database.** `supabase start` + `supabase db reset` (which also proves both migrations run from zero) + `supabase/tests/community_rls.sql` executed through `psql` inside the local db container. The first run FAILED and the failure was in the test, not the policies: check 5 called the copy function through a filter the other user cannot see, so zero rows meant zero calls and my assertion read that as success. Fixed by capturing the private publication id while acting as its owner and then attacking it by id — the realistic attack. Final run passes clean: B sees exactly one of A's publications, none of A's drafts, B's UPDATE and DELETE affect zero rows, two copy calls return the same id, the copy lands under B, A's publication keeps its visibility, and copying the private publication by id raises `no_data_found` and leaves no row behind. Everything runs in one transaction and rolls back.
+- **Exercise categories and percentages added to the distribution.** `summarizeCategories` reads each exercise's own catalog category and reports `unknown` for a name-only identity or an entry no longer in the catalog: the title is never used to guess a category, and existing work is never read as high intensity. `summarizeOrigins` shares percentages over the same counted session set, and both are rendered in a Distribution section that states what the denominator is. Tests cover 67/33 over explicit data, the unknown path, an empty period, and no division by zero.
+- **A11y and mobile review path, not a browser session.** `WhatYouTrained.stories.tsx` renders the new progress section in a narrow container first, so it can be reviewed at phone width and with a keyboard in Storybook. That is a review artifact, not proof: no browser session, screen reader or real device check was performed, and the existing axe suite only covers stories wired into `ui-primitives.a11y.test.ts`.
+- Full suite under `TZ=UTC`: 963 passed with the same 10 pre-existing failures, `npx tsc --noEmit` clean.
+
 **L16** (evidence, Etapa 5 slice 2 delivered — My/Community UI, publishing and copying):
 - Both list pages got a My / Community switcher. The community view reads only published rows and offers "Save to my workouts/sequences"; after a copy exists it offers "Start your copy", which points at the caller's own copy id. That is deliberate: the players resolve the user's own entities, so running a publication id directly would fail.
 - `publish` now returns the publication id, so the share control can offer an explicit "Stop sharing" that calls `unpublish`, and a failure surfaces as an alert instead of a silent no-op.

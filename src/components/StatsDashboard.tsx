@@ -10,6 +10,8 @@ import { localDateKey, localWeekStartKey, localWeekLabel, lastNWeekLabels, resol
 import type { Session } from '@/types/workout'
 import ConsistencyHeatmap from '@/components/ConsistencyHeatmap'
 import WhatYouTrained from '@/components/WhatYouTrained'
+import { useExercises } from '@/hooks/useExercises'
+import { summarizeCategories, summarizeExercises, summarizeOrigins } from '@/lib/training-insights'
 import VolumeChart from '@/components/VolumeChart'
 import { Button } from '@/components/ui'
 import { PageHeading } from '@/components/ui/PageHeading'
@@ -57,14 +59,14 @@ export default function StatsDashboard({ sessions: propSessions, now, timeZone }
   const weekCount = periods[period]
   const labels = lastNWeekLabels(weekCount, clock, zone)
   const filtered = allSessions.filter((s) => (origin === 'all' || s.type === origin) && labels.includes(localWeekLabel(s.startedAt, zone)))
-  const stats = useStats(filtered, zone, clock)
+  const periodStats = useStats(filtered, zone, clock)
+  const { exercises: catalog } = useExercises()
   const weekStart = localWeekStartKey(clock - (weekCount - 1) * 7 * DAY, zone)
   const [y, m, d] = weekStart.split('-').map(Number)
   const start = Date.UTC(y!, m! - 1, d!)
   const startLabel = dateLabel(weekStart, 'short')
   const endLabel = dateLabel(localDateKey(start + (weekCount * 7 - 1) * DAY, 'UTC'), 'short')
   const periodLabel = `${period === 'week' ? 'This week' : period === '4weeks' ? 'Last 4 weeks' : 'Last 12 weeks'} · ${startLabel} – ${endLabel}`
-  const periodStats = stats
   const heatmap = useMemo(() => makeHeatmap(filtered, clock, zone, weekCount), [filtered, clock, zone, weekCount])
   const chartWeeks = periodStats.weeklyVolume.slice(-4)
 
@@ -81,6 +83,6 @@ export default function StatsDashboard({ sessions: propSessions, now, timeZone }
       ['Registered reps', String(periodStats.registeredReps), 'Repetitions recorded in this period; no time is inferred from reps.'],
       ['Registered time', `${durationText(periodStats.registeredSeconds)} · ${periodStats.timeCoverage.sessionsWithTime} of ${periodStats.totalSessions} sessions timed`, 'Measured duration only; untimed sessions remain unknown.'],
     ].map(([title, value, definition]) => <div key={title} className="rounded-card bg-surface-warm p-3"><dt className="text-xs font-medium text-muted"><span>{title}</span><span className="sr-only"> for {periodLabel}</span></dt><dd className="mt-1 text-xl font-semibold tabular-nums text-fg-2">{value}</dd><p className="text-xs text-muted">{definition}</p></div>)}</dl>
-    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><VolumeChart weeklyVolume={chartWeeks} timeZone={zone} /><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><WhatYouTrained sessions={filtered} timeZone={zone} /></div>
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><section className="glass-card min-w-0 rounded-card p-4 md:col-span-12"><h3 className="text-lg font-semibold">Distribution</h3><p className="text-sm text-muted">Shares are computed over the same counted set: sessions for origin, exercises for category.</p><div className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2"><div><h4 className="font-semibold">By origin</h4><p className="text-xs text-muted">Where the counted sessions came from.</p><ul className="mt-2 flex flex-col gap-1 text-sm">{summarizeOrigins(periodStats.originBreakdown).map((share) => <li key={share.origin}>{share.origin} · {share.count} · {share.percent}%</li>)}</ul></div><div><h4 className="font-semibold">By exercise category</h4><p className="text-xs text-muted">From each exercise&apos;s own catalog category. Unknown means the log carries no catalog identity.</p><ul className="mt-2 flex flex-col gap-1 text-sm">{summarizeCategories(summarizeExercises(filtered), catalog).map((share) => <li key={share.category}>{share.category === 'unknown' ? 'Unknown' : share.category} · {share.exerciseCount} · {share.percent}%</li>)}</ul></div></div></section><VolumeChart weeklyVolume={chartWeeks} timeZone={zone} /><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><WhatYouTrained sessions={filtered} timeZone={zone} /></div>
   </div>
 }
