@@ -6,10 +6,10 @@ import { useStats } from '@/hooks/useStats'
 import { useSessions } from '@/hooks/useSessions'
 import { exportAllData } from '@/lib/export-data'
 import { formatDuration } from '@/lib/format'
-import { computePRs, hasStrength } from '@/lib/pr-engine'
 import { localDateKey, localWeekStartKey, localWeekLabel, lastNWeekLabels, resolveTimeZone } from '@/lib/stats-time'
 import type { Session } from '@/types/workout'
 import ConsistencyHeatmap from '@/components/ConsistencyHeatmap'
+import WhatYouTrained from '@/components/WhatYouTrained'
 import VolumeChart from '@/components/VolumeChart'
 import { Button } from '@/components/ui'
 import { PageHeading } from '@/components/ui/PageHeading'
@@ -66,8 +66,6 @@ export default function StatsDashboard({ sessions: propSessions, now, timeZone }
   const periodLabel = `${period === 'week' ? 'This week' : period === '4weeks' ? 'Last 4 weeks' : 'Last 12 weeks'} · ${startLabel} – ${endLabel}`
   const periodStats = stats
   const heatmap = useMemo(() => makeHeatmap(filtered, clock, zone, weekCount), [filtered, clock, zone, weekCount])
-  const prs = useMemo(() => computePRs(allSessions), [allSessions])
-  const strengthPRs = prs.filter(hasStrength)
   const chartWeeks = periodStats.weeklyVolume.slice(-4)
 
   if (propSessions == null && isLoading) return <div role="status" className="text-muted">Loading statistics…</div>
@@ -83,6 +81,6 @@ export default function StatsDashboard({ sessions: propSessions, now, timeZone }
       ['Registered reps', String(periodStats.registeredReps), 'Repetitions recorded in this period; no time is inferred from reps.'],
       ['Registered time', `${durationText(periodStats.registeredSeconds)} · ${periodStats.timeCoverage.sessionsWithTime} of ${periodStats.totalSessions} sessions timed`, 'Measured duration only; untimed sessions remain unknown.'],
     ].map(([title, value, definition]) => <div key={title} className="rounded-card bg-surface-warm p-3"><dt className="text-xs font-medium text-muted"><span>{title}</span><span className="sr-only"> for {periodLabel}</span></dt><dd className="mt-1 text-xl font-semibold tabular-nums text-fg-2">{value}</dd><p className="text-xs text-muted">{definition}</p></div>)}</dl>
-    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><VolumeChart weeklyVolume={chartWeeks} timeZone={zone} /><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><section className="glass-card p-4"><h3>Personal Records</h3>{strengthPRs.map((r) => <p key={r.exercise}>{r.exercise}</p>)}</section></div>
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><VolumeChart weeklyVolume={chartWeeks} timeZone={zone} /><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><WhatYouTrained sessions={filtered} timeZone={zone} /></div>
   </div>
 }
