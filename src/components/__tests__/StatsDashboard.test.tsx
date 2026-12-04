@@ -121,7 +121,7 @@ describe('StatsDashboard', () => {
       )
 
       expect(screen.getByText('Performance Stats')).toBeInTheDocument()
-      expect(screen.getByText('Sessions')).toBeInTheDocument()
+      expect(screen.getByText('Sessions', { selector: 'dt span' })).toBeInTheDocument()
     })
 
     it('shows Export CSV button', () => {
@@ -143,6 +143,8 @@ describe('StatsDashboard', () => {
       render(<StatsDashboard now={now} timeZone="America/Argentina/Buenos_Aires" sessions={[session({ startedAt: now, intervals: [interval(600)] })]} />)
       expect(screen.getByText(/Volume per Week/)).toBeInTheDocument()
       expect(screen.getByText('10:00')).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: /weekly metric/i })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: /weekly volume/i })).toBeInTheDocument()
     })
 
     it('removes Work time share from the summary', () => {
@@ -243,7 +245,7 @@ describe('StatsDashboard', () => {
   it('applies period and origin filters to the four-metric summary with explicit coverage', () => {
     const now = Date.parse('2026-06-30T12:00:00Z')
     render(<StatsDashboard now={now} timeZone="UTC" sessions={[session({ type: 'free', startedAt: now, intervals: [interval(0, 'work')] }), session({ type: 'workout', startedAt: now, intervals: [interval(600)] })]} />)
-    expect(screen.getByText('Sessions')).toBeInTheDocument()
+    expect(screen.getByText('Sessions', { selector: 'dt span' })).toBeInTheDocument()
     expect(screen.getByText(/1 of 2 sessions timed/)).toBeInTheDocument()
     // default period is the 4-week window the dashboard always showed
     expect(screen.getAllByText(/Last 4 weeks ·/).length).toBeGreaterThan(0)

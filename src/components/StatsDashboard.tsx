@@ -10,6 +10,7 @@ import { computePRs, hasStrength } from '@/lib/pr-engine'
 import { localDateKey, localWeekStartKey, localWeekLabel, lastNWeekLabels, resolveTimeZone } from '@/lib/stats-time'
 import type { Session } from '@/types/workout'
 import ConsistencyHeatmap from '@/components/ConsistencyHeatmap'
+import VolumeChart from '@/components/VolumeChart'
 import { Button } from '@/components/ui'
 import { PageHeading } from '@/components/ui/PageHeading'
 
@@ -67,7 +68,7 @@ export default function StatsDashboard({ sessions: propSessions, now, timeZone }
   const heatmap = useMemo(() => makeHeatmap(filtered, clock, zone, weekCount), [filtered, clock, zone, weekCount])
   const prs = useMemo(() => computePRs(allSessions), [allSessions])
   const strengthPRs = prs.filter(hasStrength)
-  const maxVolume = Math.max(...periodStats.weeklyVolume.map((w) => w.totalSeconds), 1)
+  const chartWeeks = periodStats.weeklyVolume.slice(-4)
 
   if (propSessions == null && isLoading) return <div role="status" className="text-muted">Loading statistics…</div>
   if (propSessions == null && error) return <div role="alert" className="text-danger">Could not load statistics: {error}</div>
@@ -82,6 +83,6 @@ export default function StatsDashboard({ sessions: propSessions, now, timeZone }
       ['Registered reps', String(periodStats.registeredReps), 'Repetitions recorded in this period; no time is inferred from reps.'],
       ['Registered time', `${durationText(periodStats.registeredSeconds)} · ${periodStats.timeCoverage.sessionsWithTime} of ${periodStats.totalSessions} sessions timed`, 'Measured duration only; untimed sessions remain unknown.'],
     ].map(([title, value, definition]) => <div key={title} className="rounded-card bg-surface-warm p-3"><dt className="text-xs font-medium text-muted"><span>{title}</span><span className="sr-only"> for {periodLabel}</span></dt><dd className="mt-1 text-xl font-semibold tabular-nums text-fg-2">{value}</dd><p className="text-xs text-muted">{definition}</p></div>)}</dl>
-    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><section className="glass-card min-w-0 rounded-card p-4 md:col-span-8"><h3>Volume per Week · {periodLabel}</h3><ul className="grid grid-cols-4 gap-2">{periodStats.weeklyVolume.slice(-weekCount).map((w) => <li key={w.weekLabel}>{formatDuration(w.totalSeconds)}<div aria-label={`${w.totalSeconds} seconds`} style={{ height: w.totalSeconds ? `${Math.max(3, w.totalSeconds / maxVolume * 100)}px` : 0 }} /></li>)}</ul></section><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><section className="glass-card p-4"><h3>Personal Records</h3>{strengthPRs.map((r) => <p key={r.exercise}>{r.exercise}</p>)}</section></div>
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><VolumeChart weeklyVolume={chartWeeks} timeZone={zone} /><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><section className="glass-card p-4"><h3>Personal Records</h3>{strengthPRs.map((r) => <p key={r.exercise}>{r.exercise}</p>)}</section></div>
   </div>
 }
