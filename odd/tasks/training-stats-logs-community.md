@@ -62,7 +62,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | worker + inline | 4 slices |
 | T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | inline | pending |
 | T16 | S5 | Snapshots versionados autocontenidos y copia atómica idempotente | pending | pending |
-| T17 | S5 | UI My / Community, detalle, copia y caché particionada | pending | pending |
+| T17 | S5 | UI My / Community, detalle, copia y caché particionada | inline | pending |
 | T18 | S5 | Verificación entre dos usuarios locales contra la base | pending | pending |
 
 ## Log
@@ -112,6 +112,14 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T13 chosen mechanism: client pagination, not a server aggregate. `supabase/config.toml` sets `max_rows = 1000`, so the previous single `select('*')` truncated a long history without any signal. `fetchSessions` now pages with `.range()` at 1000 rows, orders by `started_at` desc plus `id` asc as a deterministic tiebreaker, keeps `.eq('user_id')` on every page, stops on the first short page, and turns the 100-page safety bound into a visible error instead of partial data. On a mid-history error it falls back to the offline cache rather than presenting a truncated list as complete.
 - The query shape change broke `StatsDashboard.test.tsx`, whose supabase stub resolved after a single `.order()`. The stub is now chainable and awaitable. This is the shared-code consequence of the change and was fixed in the same unit.
 - Full suite under `TZ=UTC`: 910 passed, 10 failed (the same pre-existing pair of files), no unhandled errors.
+**L16** (evidence, Etapa 5 slice 2 delivered — My/Community UI, publishing and copying):
+- Both list pages got a My / Community switcher. The community view reads only published rows and offers "Save to my workouts/sequences"; after a copy exists it offers "Start your copy", which points at the caller's own copy id. That is deliberate: the players resolve the user's own entities, so running a publication id directly would fail.
+- `publish` now returns the publication id, so the share control can offer an explicit "Stop sharing" that calls `unpublish`, and a failure surfaces as an alert instead of a silent no-op.
+- Sharing publishes only the routine snapshot; it never sends logs, statistics or account data, and the UI says so. Editing or deleting the source afterwards cannot reach a copy.
+- The two list-page test files mock `usePublications`, so those suites keep testing the list rather than the community wiring.
+- Full suite under `TZ=UTC`: 958 passed with the same 10 pre-existing failures, `npx tsc --noEmit` clean.
+- NOT DONE, and deliberately not claimed: the two-user RLS verification against a live database. It needs a local stack or two throwaway accounts, and creating real users in the production project is not something to do unasked. `supabase/tests/community_rls.sql` holds the reproducible check to run when that environment exists.
+
 **L15** (decisions and evidence, Etapa 5 slice 1 delivered — schema, RLS and data layer):
 - One `publications` table rather than a social platform: `kind`, `visibility`, `version`, an author name, the source draft id, and a self-contained `snapshot` jsonb. `security invoker` copy function, no extra tables.
 - Snapshot contract, documented in the migration: a workout publication carries its intervals; a sequence publication carries `order` (the author's order, including a repeated routine) plus `workouts` keyed by original id (one snapshot per distinct routine). That split is what lets a copy preserve order without duplicating routines.

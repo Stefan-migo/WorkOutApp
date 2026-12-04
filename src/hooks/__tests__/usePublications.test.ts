@@ -89,7 +89,7 @@ describe('snapshot builders', () => {
 describe('usePublications', () => {
   it('publishes a new workout with the author and a self-contained snapshot', async () => {
     const lookup = queryBuilder({ data: null, error: null })
-    const insert = queryBuilder({ data: null, error: null })
+    const insert = queryBuilder({ data: { id: 'p1' }, error: null })
     const list = queryBuilder({ data: [], error: null })
     // first call is the mount fetch, then lookup, insert and the refresh
     mockFrom
@@ -101,7 +101,7 @@ describe('usePublications', () => {
     const { result } = renderHook(() => usePublications())
     await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-    let saved = false
+    let saved: string | null = null
     await act(async () => {
       saved = await result.current.publish({
         kind: 'workout',
@@ -111,7 +111,7 @@ describe('usePublications', () => {
       })
     })
 
-    expect(saved).toBe(true)
+    expect(saved).toBe('p1')
     expect(insert.insert).toHaveBeenCalledWith(expect.objectContaining({
       owner_id: 'user-1',
       kind: 'workout',
@@ -123,7 +123,7 @@ describe('usePublications', () => {
 
   it('bumps the version of an existing publication instead of creating a duplicate', async () => {
     const lookup = queryBuilder({ data: { id: 'p1', version: 4 }, error: null })
-    const update = queryBuilder({ data: null, error: null })
+    const update = queryBuilder({ data: { id: 'p1' }, error: null })
     const list = queryBuilder({ data: [], error: null })
     mockFrom
       .mockReturnValueOnce(queryBuilder({ data: [], error: null }))
