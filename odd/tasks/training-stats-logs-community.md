@@ -59,7 +59,7 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 | T11 | S4 | Helper de semanas locales con reloj inyectable + regresión del bug reproducido | worker | `410a906` |
 | T12 | S4 | Contrato de métricas en `useStats` | worker | pending |
 | T13 | S4 | Historial completo: paginación o agregación en servidor | worker + fix inline | pending |
-| T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | pending | pending |
+| T14 | S4 | Rediseño de `StatsDashboard` con período, origen y progreso por ejercicio | worker + inline | 4 slices |
 | T15 | S5 | Esquema de publicaciones, RLS y mapeadores para workouts y secuencias | pending | pending |
 | T16 | S5 | Snapshots versionados autocontenidos y copia atómica idempotente | pending | pending |
 | T17 | S5 | UI My / Community, detalle, copia y caché particionada | pending | pending |
@@ -112,6 +112,14 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T13 chosen mechanism: client pagination, not a server aggregate. `supabase/config.toml` sets `max_rows = 1000`, so the previous single `select('*')` truncated a long history without any signal. `fetchSessions` now pages with `.range()` at 1000 rows, orders by `started_at` desc plus `id` asc as a deterministic tiebreaker, keeps `.eq('user_id')` on every page, stops on the first short page, and turns the 100-page safety bound into a visible error instead of partial data. On a mid-history error it falls back to the offline cache rather than presenting a truncated list as complete.
 - The query shape change broke `StatsDashboard.test.tsx`, whose supabase stub resolved after a single `.order()`. The stub is now chainable and awaitable. This is the shared-code consequence of the change and was fixed in the same unit.
 - Full suite under `TZ=UTC`: 910 passed, 10 failed (the same pre-existing pair of files), no unhandled errors.
+**L14** (evidence, T14 slice 3 delivered — UI points 6 and 7; T14 complete):
+- New `src/lib/training-insights.ts` produces per-exercise progress and performed-routine summaries from the same evidence rules: frequency counts one session per exercise even when it appears in several sets, quantities accumulate, and `summarizeRoutines` counts a sequence once per session rather than once per workout inside it.
+- The Personal Records defect is closed at the source: `bestSet` takes weight **and** reps from the same interval in the same session, picks by highest weight then most reps, and carries its own date and log link. A mark can no longer read as 120 kg × 15 reps assembled from two different sets. Cardio duration is deliberately not a mark, and no e1RM is computed or shown.
+- `pr-engine` is left intact but is no longer consumed by the dashboard: `computePRs`, `hasStrength` and the `Personal Records` card are gone from `StatsDashboard`. Set records survive per exercise, limited to confirmed sets, each with its own date and link.
+- Free-training totals add to an exercise's quantities and never become a mark, which is the asymmetry T12 established, now visible in the UI.
+- The third slice was implemented inline: a worker launch stalled on a spurious `/tmp` write concern and never touched the repository.
+- Full suite under `TZ=UTC` 941 passed with the same 10 pre-existing failures, `npx tsc --noEmit` clean.
+
 **L13** (evidence, T14 slice 2 delivered — UI point 4 and chart accessibility):
 - The weekly chart now renders one metric at a time — sessions, repetitions or time — from the same scoped buckets. Definitions in the UI are exactly "Sessions: logs with training evidence.", "Repetitions: reps actually performed." and "Time: measured duration only.", so the chart never implies strength volume or intensity, and seconds and reps never share an axis.
 - Week labels are derived from the ISO `YYYY-Www` label into a readable date with an explicit zone and locale; the only `Date` construction in the component is a UTC date-only value used for week-date arithmetic, so no day can shift.

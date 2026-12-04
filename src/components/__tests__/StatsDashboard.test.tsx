@@ -167,7 +167,7 @@ describe('StatsDashboard', () => {
       expect(screen.getByText('Sun')).toBeInTheDocument()
     })
 
-    it('renders Personal Records section with empty states when no rep data', () => {
+    it('replaces Personal Records with what you trained and progress by exercise', () => {
       render(
         <StatsDashboard
           sessions={[
@@ -176,8 +176,9 @@ describe('StatsDashboard', () => {
         />,
       )
 
-      expect(screen.getByText('Personal Records')).toBeInTheDocument()
-      expect(screen.getByText('Personal Records')).toBeInTheDocument()
+      expect(screen.queryByText('Personal Records')).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: /what you trained/i })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: /progress by exercise/i })).toBeInTheDocument()
     })
 
     it('shows strength PR rows from completed rep intervals', () => {
