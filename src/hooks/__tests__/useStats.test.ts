@@ -29,6 +29,16 @@ function interval(actual: number, overrides?: Partial<CompletedInterval>): Compl
 }
 
 describe('computeStats', () => {
+  it('keeps an injected clock pinned without scheduling midnight refresh', () => {
+    vi.useFakeTimers()
+    const now = Date.parse('2026-06-30T02:59:00Z')
+    const sessions = [session({ startedAt: now })]
+    const { result } = renderHook(() => useStats(sessions, 'America/Argentina/Buenos_Aires', now))
+    expect(result.current.currentStreak).toBe(1)
+    act(() => { vi.advanceTimersByTime(120_000) })
+    expect(result.current.currentStreak).toBe(1)
+    vi.useRealTimers()
+  })
   it('recomputes after local midnight without a session change', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-06-30T02:59:00Z')) // 23:59 in Buenos Aires

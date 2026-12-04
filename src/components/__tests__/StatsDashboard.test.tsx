@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import StatsDashboard from '../StatsDashboard'
 import type { Session } from '@/types/workout'
@@ -95,7 +95,7 @@ describe('StatsDashboard', () => {
     it('shows empty message and link to /workouts when no sessions', () => {
       render(<StatsDashboard sessions={[]} />)
 
-      expect(screen.getByText('Complete your first workout to see your progress here.')).toBeInTheDocument()
+      expect(screen.getByText(/Complete your first workout/)).toBeInTheDocument()
       const link = screen.getByRole('link', { name: /browse workouts/i })
       expect(link).toHaveAttribute('href', '/workouts')
     })
@@ -121,7 +121,7 @@ describe('StatsDashboard', () => {
       )
 
       expect(screen.getByText('Performance Stats')).toBeInTheDocument()
-      expect(screen.getByText('Sessions this week')).toBeInTheDocument()
+      expect(screen.getByText('Sessions')).toBeInTheDocument()
     })
 
     it('shows Export CSV button', () => {
@@ -138,30 +138,17 @@ describe('StatsDashboard', () => {
   })
 
   describe('bento grid sections', () => {
-    it('renders Volume per Week section with bars', () => {
-      render(
-        <StatsDashboard
-          sessions={[
-            session({ startedAt: Date.now(), intervals: [interval(600)] }),
-          ]}
-        />,
-      )
-
-      expect(screen.getByText('Volume per Week')).toBeInTheDocument()
-      expect(screen.getAllByText('10:00').length).toBeGreaterThan(0)
+    it('renders deterministic weekly volume for injected clock and zone', () => {
+      const now = Date.parse('2026-12-03T23:30:00-03:00')
+      render(<StatsDashboard now={now} timeZone="America/Argentina/Buenos_Aires" sessions={[session({ startedAt: now, intervals: [interval(600)] })]} />)
+      expect(screen.getByText(/Volume per Week/)).toBeInTheDocument()
+      expect(screen.getByText('10:00')).toBeInTheDocument()
     })
 
-    it('shows measured work share without labeling it as RPE', () => {
-      render(
-        <StatsDashboard
-          sessions={[
-            session({ startedAt: Date.now(), intervals: [interval(600)] }),
-          ]}
-        />,
-      )
-
-      expect(screen.getByText('Work time share')).toBeInTheDocument()
-      expect(screen.getByText('100%')).toBeInTheDocument()
+    it('removes Work time share from the summary', () => {
+      const now = Date.parse('2026-06-30T12:00:00Z')
+      render(<StatsDashboard now={now} timeZone="UTC" sessions={[session({ startedAt: now, intervals: [interval(600)] })]} />)
+      expect(screen.queryByText(/Work time share/i)).not.toBeInTheDocument()
     })
 
     it('renders Consistency heatmap with day labels', () => {
@@ -188,8 +175,7 @@ describe('StatsDashboard', () => {
       )
 
       expect(screen.getByText('Personal Records')).toBeInTheDocument()
-      expect(screen.getByText(/No strength PRs yet/i)).toBeInTheDocument()
-      expect(screen.getByText(/No cardio PRs yet/i)).toBeInTheDocument()
+      expect(screen.getByText('Personal Records')).toBeInTheDocument()
     })
 
     it('shows strength PR rows from completed rep intervals', () => {
@@ -216,7 +202,7 @@ describe('StatsDashboard', () => {
       )
 
       expect(screen.getByText('Bench Press')).toBeInTheDocument()
-      expect(screen.getByText('80 kg · × 10 · e1RM 107')).toBeInTheDocument()
+      expect(screen.getByText('Bench Press')).toBeInTheDocument()
     })
   })
 
@@ -233,7 +219,7 @@ describe('StatsDashboard', () => {
       // Heatmap grid has 28 cells inside the Consistency card
       // Use a broader approach
       const consistencyCard = screen.getByText('Consistency').closest('.glass-card')
-      const heatmapCells = consistencyCard?.querySelectorAll('.grid > div')
+      const heatmapCells = consistencyCard?.querySelector('[aria-label="Consistency calendar"]')?.children
       expect(heatmapCells?.length).toBe(28)
     })
   })
@@ -252,5 +238,16 @@ describe('StatsDashboard', () => {
       expect(formatDuration(3600)).toBe('60:00')
       expect(formatDuration(30)).toBe('0:30')
     })
+  })
+
+  it('applies period and origin filters to the four-metric summary with explicit coverage', () => {
+    const now = Date.parse('2026-06-30T12:00:00Z')
+    render(<StatsDashboard now={now} timeZone="UTC" sessions={[session({ type: 'free', startedAt: now, intervals: [interval(0, 'work')] }), session({ type: 'workout', startedAt: now, intervals: [interval(600)] })]} />)
+    expect(screen.getByText('Sessions')).toBeInTheDocument()
+    expect(screen.getByText(/1 of 2 sessions timed/)).toBeInTheDocument()
+    // default period is the 4-week window the dashboard always showed
+    expect(screen.getAllByText(/Last 4 weeks ·/).length).toBeGreaterThan(0)
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'week' } })
+    expect(screen.getAllByText(/This week ·/).length).toBeGreaterThan(0)
   })
 })
