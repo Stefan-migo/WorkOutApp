@@ -112,6 +112,13 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - T13 chosen mechanism: client pagination, not a server aggregate. `supabase/config.toml` sets `max_rows = 1000`, so the previous single `select('*')` truncated a long history without any signal. `fetchSessions` now pages with `.range()` at 1000 rows, orders by `started_at` desc plus `id` asc as a deterministic tiebreaker, keeps `.eq('user_id')` on every page, stops on the first short page, and turns the 100-page safety bound into a visible error instead of partial data. On a mid-history error it falls back to the offline cache rather than presenting a truncated list as complete.
 - The query shape change broke `StatsDashboard.test.tsx`, whose supabase stub resolved after a single `.order()`. The stub is now chainable and awaitable. This is the shared-code consequence of the change and was fixed in the same unit.
 - Full suite under `TZ=UTC`: 910 passed, 10 failed (the same pre-existing pair of files), no unhandled errors.
+**L13** (evidence, T14 slice 2 delivered — UI point 4 and chart accessibility):
+- The weekly chart now renders one metric at a time — sessions, repetitions or time — from the same scoped buckets. Definitions in the UI are exactly "Sessions: logs with training evidence.", "Repetitions: reps actually performed." and "Time: measured duration only.", so the chart never implies strength volume or intensity, and seconds and reps never share an axis.
+- Week labels are derived from the ISO `YYYY-Www` label into a readable date with an explicit zone and locale; the only `Date` construction in the component is a UTC date-only value used for week-date arithmetic, so no day can shift.
+- Every bar exposes its value as text and a typed accessible name, and the window label reports the plotted range and bucket count, so a 4-bucket chart under a 12-week summary says so.
+- An all-zero window renders a distinct empty state rather than a row of zero bars.
+- Focused suites 41/41, full suite under `TZ=UTC` 926 passed with the same 10 pre-existing failures, `npx tsc --noEmit` clean.
+
 **L12** (evidence, T14 slice 1 delivered — UI points 1, 2, 3, 8):
 - Period selector is exactly this week / last 4 / last 12, defaulting to the 4-week window the dashboard already showed. Origin filter is all / workout / sequence / free and narrows the counted sessions only; "this week" stays the local calendar week regardless of the filter.
 - All period bounds and labels go through `stats-time`, not `new Date()` arithmetic. A first worker draft built the bounds with local `Date` methods, which is the defect the previous slices removed, so it was discarded before landing.
