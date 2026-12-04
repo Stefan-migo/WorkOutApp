@@ -39,3 +39,20 @@ it('does not start a sequence with no available workouts', () => {
  expect(screen.getByRole('button', { name: 'Start sequence' })).toBeDisabled()
  expect(screen.getByText('Workout unavailable')).toBeInTheDocument()
 })
+
+// The list pages now host the community views; keep these tests about the list itself.
+vi.mock('@/hooks/usePublications', () => ({
+  usePublications: () => ({
+    publications: [],
+    isLoading: false,
+    error: null,
+    fetchPublications: vi.fn(),
+    publish: vi.fn(async () => null),
+    unpublish: vi.fn(async () => false),
+    copyToLibrary: vi.fn(async () => null),
+  }),
+  buildWorkoutSnapshot: (workout: { title: string; intervals: unknown }) => ({ title: workout.title, intervals: workout.intervals }),
+  buildSequenceSnapshot: (sequence: { title: string; repeatCount: number; workoutIds: string[] }) => ({
+    title: sequence.title, repeatCount: sequence.repeatCount, order: sequence.workoutIds, workouts: {},
+  }),
+}))

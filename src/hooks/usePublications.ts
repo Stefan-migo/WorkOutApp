@@ -122,10 +122,10 @@ export function usePublications() {
       snapshot: PublicationSnapshot
       sourceWorkoutId?: string
       sourceSequenceId?: string
-    }): Promise<boolean> => {
+    }): Promise<string | null> => {
       if (!user) {
         setError('Sign in to share your routines.')
-        return false
+        return null
       }
       setError(null)
 
@@ -133,7 +133,7 @@ export function usePublications() {
       const sourceId = input.kind === 'workout' ? input.sourceWorkoutId : input.sourceSequenceId
       if (!sourceId) {
         setError('This routine cannot be shared yet.')
-        return false
+        return null
       }
 
       const { data: existing, error: lookupError } = await supabase
@@ -145,7 +145,7 @@ export function usePublications() {
 
       if (lookupError) {
         setError(lookupError.message)
-        return false
+        return null
       }
 
       const payload = {
@@ -163,20 +163,22 @@ export function usePublications() {
 
       // Republishing repoints the same publication instead of piling up duplicates.
       // Copies already saved by other people are independent rows and stay untouched.
-      const { error: writeError } = existing
+      const { data: written, error: writeError } = existing
         ? await supabase
           .from('publications')
           .update({ ...payload, version: (existing.version as number) + 1 })
           .eq('id', existing.id as string)
           .eq('owner_id', user.id)
-        : await supabase.from('publications').insert(payload)
+          .select('id')
+          .single()
+        : await supabase.from('publications').insert(payload).select('id').single()
 
       if (writeError) {
         setError(writeError.message)
-        return false
+        return null
       }
       await fetchPublications(input.kind, 'mine')
-      return true
+      return ((written as { id?: string } | null)?.id) ?? ((existing?.id as string | undefined) ?? null)
     },
     [user, supabase, fetchPublications],
   )

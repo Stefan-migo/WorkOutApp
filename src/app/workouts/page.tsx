@@ -6,6 +6,9 @@ import { useWorkoutContext } from '@/context/WorkoutContext'
 import { Button, EmptyState, SearchInput } from '@/components/ui'
 import { PageHeading } from '@/components/ui/PageHeading'
 import { WorkoutCard } from '@/components/blocks/WorkoutCard'
+import CommunityLibrary from '@/components/CommunityLibrary'
+import ShareRoutineButton from '@/components/ShareRoutineButton'
+import { buildWorkoutSnapshot } from '@/hooks/usePublications'
 import { getEffectiveMode } from '@/lib/interval-engine'
 import type { WorkoutMode } from '@/types/workout'
 
@@ -20,6 +23,7 @@ export default function WorkoutListPage() {
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<WorkoutMode | 'all'>('all')
+  const [view, setView] = useState<'mine' | 'community'>('mine')
   const query = search.trim().toLowerCase()
   const filtered = workouts.filter((workout) =>
     workout.title.toLowerCase().includes(query) &&
@@ -44,7 +48,17 @@ export default function WorkoutListPage() {
         )}
       />
 
-      {workouts.length === 0 ? (
+      <div role="group" aria-label="Workout library" className="flex flex-wrap gap-1">
+        {([{ key: 'mine', text: 'My workouts' }, { key: 'community', text: 'Community' }] as const).map(({ key, text }) => (
+          <Button key={key} size="sm" pill variant={view === key ? 'primary' : 'ghost'} aria-pressed={view === key} onClick={() => setView(key)}>
+            {text}
+          </Button>
+        ))}
+      </div>
+
+      {view === 'community' ? (
+        <CommunityLibrary kind="workout" search={search} />
+      ) : workouts.length === 0 ? (
         isLoading ? <p role="status" className="text-muted">Loading workouts…</p> : (
           <div className="glass-card rounded-xl px-16">
             <EmptyState
@@ -85,8 +99,8 @@ export default function WorkoutListPage() {
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {filtered.map((workout) => (
+                <div key={workout.id} className="flex min-w-0 flex-col gap-2">
                 <WorkoutCard
-                  key={workout.id}
                   workout={workout}
                   onOpen={() => router.push(`/workouts/${workout.id}/edit`)}
                   onPlay={() => router.push(`/workouts/${workout.id}/play`)}
@@ -96,6 +110,14 @@ export default function WorkoutListPage() {
                     if (confirm('Delete this workout?')) deleteWorkout(workout.id)
                   }}
                 />
+                <ShareRoutineButton
+                  kind="workout"
+                  title={workout.title}
+                  description={workout.description}
+                  snapshot={buildWorkoutSnapshot(workout)}
+                  sourceWorkoutId={workout.id}
+                />
+                </div>
               ))}
             </div>
           )}
