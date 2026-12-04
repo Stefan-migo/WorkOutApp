@@ -32,7 +32,8 @@ describe('computeStats', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-06-30T02:59:00Z')) // 23:59 in Buenos Aires
     const sessions = [session({ startedAt: Date.parse('2026-06-30T02:30:00Z') })]
-    const { result } = renderHook(() => useStats(sessions))
+    // Zone pinned explicitly: the outcome must not depend on the runner's zone.
+    const { result } = renderHook(() => useStats(sessions, 'America/Argentina/Buenos_Aires'))
     expect(result.current.currentStreak).toBe(1)
     act(() => { vi.advanceTimersByTime(60_000) })
     expect(result.current.currentStreak).toBe(0)

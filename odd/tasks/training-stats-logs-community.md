@@ -109,3 +109,4 @@ Verbatim: no implementar todavía un selector de plantilla en Log free training.
 - Streak semantics deliberately unchanged: it still requires activity today. Changing it is a product decision, not a side effect of this fix.
 - Focused suites: 21 tests green, `npx tsc --noEmit` clean.
 - The time-of-day-dependent `StatsDashboard.test.tsx` expectation remains as-is; it is not a valid regression and is addressed in T14, not here.
+- CI caught a defect in this very slice: the new midnight test called `useStats(sessions)` and therefore depended on the runner's zone, so it passed locally (UTC-3) and failed on the UTC CI runner. Fixed by making the zone injectable (`useStats(sessions, timeZone?)`), and verified by running the whole suite under `TZ=UTC` — the CI's zone — not only locally. Any future stats test must pin its zone explicitly.

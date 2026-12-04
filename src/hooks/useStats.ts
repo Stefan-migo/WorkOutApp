@@ -68,8 +68,8 @@ export function computeStats(sessions: Session[], now: Date | number = Date.now(
   }
 }
 
-export function useStats(sessions: Session[]): StatsData {
-  const timeZone = useMemo(resolveTimeZone, [])
+export function useStats(sessions: Session[], injectedTimeZone?: string): StatsData {
+  const timeZone = useMemo(() => injectedTimeZone ?? resolveTimeZone(), [injectedTimeZone])
   const [todayKey, setTodayKey] = useState(() => localDateKey(Date.now(), timeZone))
 
   useEffect(() => {
