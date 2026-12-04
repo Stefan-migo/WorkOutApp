@@ -1,184 +1,87 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useStats } from '@/hooks/useStats'
 import { useSessions } from '@/hooks/useSessions'
 import { exportAllData } from '@/lib/export-data'
 import { formatDuration } from '@/lib/format'
-import { computePRs, hasStrength, type PRRecord } from '@/lib/pr-engine'
-import { localDateKey } from '@/lib/calendar-utils'
+import { computePRs, hasStrength } from '@/lib/pr-engine'
+import { localDateKey, localWeekStartKey, localWeekLabel, lastNWeekLabels, resolveTimeZone } from '@/lib/stats-time'
 import type { Session } from '@/types/workout'
-import VolumeChart from '@/components/VolumeChart'
-import StrainGauge from '@/components/StrainGauge'
 import ConsistencyHeatmap from '@/components/ConsistencyHeatmap'
-import { Button, EmptyState } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { PageHeading } from '@/components/ui/PageHeading'
 
 export { formatDuration, formatHours }
+function formatHours(totalSeconds: number) { return (totalSeconds / 3600).toFixed(1) + 'h' }
 
-function formatHours(totalSeconds: number) {
-  return (totalSeconds / 3600).toFixed(1) + 'h'
+type Period = 'week' | '4weeks' | '12weeks'
+type Origin = 'all' | Session['type']
+interface Cell { date: string; count: number; future?: boolean; href?: string }
+const DAY = 86_400_000
+
+function dateLabel(key: string, weekday: 'short' | 'long') {
+  const [year, month, day] = key.split('-').map(Number)
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday, day: 'numeric', month: 'short' }).format(Date.UTC(year!, month! - 1, day!))
+}
+function makeHeatmap(sessions: Session[], now: number, timeZone: string, weeks: number): Cell[][] {
+  const today = localDateKey(now, timeZone)
+  const mondayKey = localWeekStartKey(now - (weeks - 1) * 7 * DAY, timeZone)
+  const [year, month, day] = mondayKey.split('-').map(Number)
+  const monday = Date.UTC(year!, month! - 1, day!)
+  const counts = new Map<string, number>()
+  sessions.forEach((s) => { const key = localDateKey(s.startedAt, timeZone); counts.set(key, (counts.get(key) ?? 0) + 1) })
+  return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_, d) => {
+    const instant = monday + (w * 7 + d) * DAY
+    const key = localDateKey(instant, 'UTC')
+    const future = key > today
+    return { date: key, count: future ? 0 : counts.get(key) ?? 0, future, href: counts.has(key) ? `/logs?date=${key}` : undefined }
+  }))
+}
+function durationText(seconds: number) {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  return hours ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
-function strengthValue(r: PRRecord): string {
-  const parts: string[] = []
-  if (r.bestWeight != null) parts.push(`${r.bestWeight} kg`)
-  if (r.bestReps != null) parts.push(`\u00d7 ${r.bestReps}`)
-  if (r.bestE1RM != null) parts.push(`e1RM ${Math.round(r.bestE1RM)}`)
-  return parts.join(' \u00b7 ')
-}
-
-interface HeatmapCell {
-  date: string
-  count: number
-}
-
-// ponytail: ISO week Monday alignment, no date library
-function buildHeatmap(sessions: Session[]): HeatmapCell[][] {
-  const countByDate = new Map<string, number>()
-  for (const s of sessions) {
-    const key = localDateKey(new Date(s.startedAt))
-    countByDate.set(key, (countByDate.get(key) ?? 0) + 1)
-  }
-
-  const now = new Date()
-  const dayOfWeek = now.getDay()
-  const monday = new Date(now)
-  monday.setDate(now.getDate() - ((dayOfWeek + 6) % 7))
-  monday.setHours(0, 0, 0, 0)
-
-  const weeks: HeatmapCell[][] = []
-  for (let w = 3; w >= 0; w--) {
-    const week: HeatmapCell[] = []
-    for (let d = 0; d < 7; d++) {
-      const day = new Date(monday)
-      day.setDate(monday.getDate() - w * 7 + d)
-      const key = localDateKey(day)
-      week.push({ date: key, count: countByDate.get(key) ?? 0 })
-    }
-    weeks.push(week)
-  }
-  return weeks
-}
-
-export default function StatsDashboard({ sessions: propSessions }: { sessions?: Session[] } = {}) {
-  const { sessions: lsSessions, isLoading } = useSessions()
-  const sessions = propSessions ?? lsSessions
-  const stats = useStats(sessions)
-
-  const workShare = useMemo(() => {
-    let workSec = 0
-    let restSec = 0
-    for (const s of sessions) {
-      if (s.type === 'free') continue
-      for (const i of s.intervals) {
-        if (i.type === 'work') workSec += i.actualDuration
-        else restSec += i.actualDuration
-      }
-    }
-    const total = workSec + restSec
-    return total > 0 ? Math.round(workSec / total * 100) : null
-  }, [sessions])
-
-  const heatmap = useMemo(() => buildHeatmap(sessions), [sessions])
-  const prs = useMemo(() => computePRs(sessions), [sessions])
+export default function StatsDashboard({ sessions: propSessions, now, timeZone }: { sessions?: Session[]; now?: number; timeZone?: string } = {}) {
+  const clock = now ?? Date.now()
+  const zone = timeZone ?? resolveTimeZone()
+  const { sessions: loaded, isLoading, error } = useSessions()
+  const allSessions = propSessions ?? loaded
+  const [period, setPeriod] = useState<Period>('4weeks')
+  const [origin, setOrigin] = useState<Origin>('all')
+  const periods = { week: 1, '4weeks': 4, '12weeks': 12 }
+  const weekCount = periods[period]
+  const labels = lastNWeekLabels(weekCount, clock, zone)
+  const filtered = allSessions.filter((s) => (origin === 'all' || s.type === origin) && labels.includes(localWeekLabel(s.startedAt, zone)))
+  const stats = useStats(filtered, zone, clock)
+  const weekStart = localWeekStartKey(clock - (weekCount - 1) * 7 * DAY, zone)
+  const [y, m, d] = weekStart.split('-').map(Number)
+  const start = Date.UTC(y!, m! - 1, d!)
+  const startLabel = dateLabel(weekStart, 'short')
+  const endLabel = dateLabel(localDateKey(start + (weekCount * 7 - 1) * DAY, 'UTC'), 'short')
+  const periodLabel = `${period === 'week' ? 'This week' : period === '4weeks' ? 'Last 4 weeks' : 'Last 12 weeks'} · ${startLabel} – ${endLabel}`
+  const periodStats = stats
+  const heatmap = useMemo(() => makeHeatmap(filtered, clock, zone, weekCount), [filtered, clock, zone, weekCount])
+  const prs = useMemo(() => computePRs(allSessions), [allSessions])
   const strengthPRs = prs.filter(hasStrength)
-  const cardioPRs = prs.filter((r) => r.bestCardioSeconds != null)
-  const recentVolume = stats.weeklyVolume.slice(-4)
-  const maxVolume = Math.max(...recentVolume.map((w) => w.totalSeconds), 1)
+  const maxVolume = Math.max(...periodStats.weeklyVolume.map((w) => w.totalSeconds), 1)
 
-  if (sessions.length === 0) {
-    return (
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 sm:gap-24">
-        <PageHeading title="Performance Stats" />
-        {isLoading && propSessions == null ? <p role="status" className="text-muted">Loading statistics…</p> : (
-          <div className="glass-card rounded-xl px-16">
-            <EmptyState
-              title="No training data yet"
-              body="Complete your first workout to see your progress here."
-              action={<Link href="/workouts" className="inline-flex min-h-11 items-center rounded-control bg-accent px-16 font-semibold text-accent-on focus-visible:focus-ring">Browse workouts</Link>}
-            />
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 sm:gap-24">
-      <PageHeading
-        title="Performance Stats"
-        action={<Button variant="outline" onClick={exportAllData}>Export JSON</Button>}
-      />
-      <dl className="grid grid-cols-2 divide-x divide-border-soft rounded-card bg-surface-warm">
-        <div className="p-3">
-          <dt className="text-xs font-medium text-muted">Sessions this week</dt>
-          <dd className="mt-1 text-xl font-semibold tabular-nums text-fg-2">{stats.sessionsThisWeek}</dd>
-        </div>
-        <div className="p-3">
-          <dt className="text-xs font-medium text-muted">Training time this week</dt>
-          <dd className="mt-1 text-xl font-semibold tabular-nums text-fg-2">{formatDuration(recentVolume.at(-1)?.totalSeconds ?? 0)}</dd>
-        </div>
-      </dl>
-      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12">
-        <VolumeChart recentVolume={recentVolume} maxVolume={maxVolume} />
-        <StrainGauge workShare={workShare} />
-        <ConsistencyHeatmap heatmap={heatmap} />
-
-        {/* Personal Records — 5 cols */}
-        <div className="glass-card flex min-w-0 flex-col rounded-card p-4 md:col-span-5">
-          <div className="flex items-center mb-16 border-b border-border-soft pb-8">
-            <h3 className="font-headline-md text-headline-md text-fg-2">
-              Personal Records
-            </h3>
-          </div>
-          <div className="flex-1 overflow-y-auto min-h-0 space-y-16 pr-8">
-            <section>
-              <h4 className="font-label-caps text-label-caps text-muted mb-8">
-                Strength
-              </h4>
-              {strengthPRs.length === 0 ? (
-                <p className="font-body-sm text-body-sm text-muted">
-                  No strength PRs yet — complete rep-based workouts to track them.
-                </p>
-              ) : (
-                <ul className="space-y-8">
-                  {strengthPRs.map((r) => (
-                    <li key={r.exercise} className="flex flex-wrap items-baseline justify-between gap-8">
-                      <span className="font-body-md text-body-md text-fg-2">{r.exercise}</span>
-                      <span className="font-data-sm text-data-sm text-accent whitespace-nowrap">
-                        {strengthValue(r)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            <section>
-              <h4 className="font-label-caps text-label-caps text-muted mb-8">
-                Cardio
-              </h4>
-              {cardioPRs.length === 0 ? (
-                <p className="font-body-sm text-body-sm text-muted">
-                  No cardio PRs yet — complete timed run, bike or row intervals to track them.
-                </p>
-              ) : (
-                <ul className="space-y-8">
-                  {cardioPRs.map((r) => (
-                    <li key={r.exercise} className="flex flex-wrap items-baseline justify-between gap-8">
-                      <span className="font-body-md text-body-md text-fg-2">{r.exercise}</span>
-                      <span className="font-data-sm text-data-sm text-accent whitespace-nowrap">
-                        {formatDuration(r.bestCardioSeconds!)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
+  if (propSessions == null && isLoading) return <div role="status" className="text-muted">Loading statistics…</div>
+  if (propSessions == null && error) return <div role="alert" className="text-danger">Could not load statistics: {error}</div>
+  if (allSessions.length === 0) return <div><PageHeading title="Performance Stats" /><p>No training data yet. Complete your first workout to see your progress here.</p><Link href="/workouts">Browse workouts</Link></div>
+  if (periodStats.totalSessions === 0) return <div><PageHeading title="Performance Stats" /><p>No activity in this period.</p><label>Period <select value={period} onChange={(e) => setPeriod(e.target.value as Period)}><option value="week">This week</option><option value="4weeks">Last 4 weeks</option><option value="12weeks">Last 12 weeks</option></select></label><label>Origin <select value={origin} onChange={(e) => setOrigin(e.target.value as Origin)}><option value="all">All origins</option><option value="workout">Workout</option><option value="sequence">Sequence</option><option value="free">Free training</option></select></label></div>
+  return <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 sm:gap-24">
+    <PageHeading title="Performance Stats" action={<Button variant="outline" onClick={exportAllData}>Export JSON</Button>} />
+    <div className="flex flex-wrap gap-3"><label>Period <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as Period)}><option value="week">This week</option><option value="4weeks">Last 4 weeks</option><option value="12weeks">Last 12 weeks</option></select></label><label>Origin <select aria-label="Origin" value={origin} onChange={(e) => setOrigin(e.target.value as Origin)}><option value="all">All origins</option><option value="workout">Workout</option><option value="sequence">Sequence</option><option value="free">Free training</option></select></label><p>{periodLabel}</p>{origin !== 'all' && <p>Origin filter: {origin}</p>}</div>
+    <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">{[
+      ['Sessions', String(periodStats.totalSessions), 'Evidence-backed training sessions in this period.'],
+      ['Active days', String(periodStats.activeDays), 'Distinct local calendar days with training evidence in this period.'],
+      ['Registered reps', String(periodStats.registeredReps), 'Repetitions recorded in this period; no time is inferred from reps.'],
+      ['Registered time', `${durationText(periodStats.registeredSeconds)} · ${periodStats.timeCoverage.sessionsWithTime} of ${periodStats.totalSessions} sessions timed`, 'Measured duration only; untimed sessions remain unknown.'],
+    ].map(([title, value, definition]) => <div key={title} className="rounded-card bg-surface-warm p-3"><dt className="text-xs font-medium text-muted"><span>{title}</span><span className="sr-only"> for {periodLabel}</span></dt><dd className="mt-1 text-xl font-semibold tabular-nums text-fg-2">{value}</dd><p className="text-xs text-muted">{definition}</p></div>)}</dl>
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12"><section className="glass-card min-w-0 rounded-card p-4 md:col-span-8"><h3>Volume per Week · {periodLabel}</h3><ul className="grid grid-cols-4 gap-2">{periodStats.weeklyVolume.slice(-weekCount).map((w) => <li key={w.weekLabel}>{formatDuration(w.totalSeconds)}<div aria-label={`${w.totalSeconds} seconds`} style={{ height: w.totalSeconds ? `${Math.max(3, w.totalSeconds / maxVolume * 100)}px` : 0 }} /></li>)}</ul></section><ConsistencyHeatmap heatmap={heatmap} periodLabel={periodLabel} /><section className="glass-card p-4"><h3>Personal Records</h3>{strengthPRs.map((r) => <p key={r.exercise}>{r.exercise}</p>)}</section></div>
+  </div>
 }

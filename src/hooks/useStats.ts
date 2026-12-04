@@ -75,11 +75,13 @@ export function computeStats(sessions: Session[], now: Date | number = Date.now(
   }
 }
 
-export function useStats(sessions: Session[], injectedTimeZone?: string): StatsData {
+export function useStats(sessions: Session[], injectedTimeZone?: string, injectedNow?: number): StatsData {
   const timeZone = useMemo(() => injectedTimeZone ?? resolveTimeZone(), [injectedTimeZone])
-  const [todayKey, setTodayKey] = useState(() => localDateKey(Date.now(), timeZone))
+  const [todayKey, setTodayKey] = useState(() => localDateKey(injectedNow ?? Date.now(), timeZone))
 
   useEffect(() => {
+    if (injectedNow !== undefined) return
+
     let timeout: ReturnType<typeof setTimeout>
     const refresh = () => setTodayKey(localDateKey(Date.now(), timeZone))
     const schedule = () => {
@@ -98,7 +100,7 @@ export function useStats(sessions: Session[], injectedTimeZone?: string): StatsD
     schedule()
     document.addEventListener('visibilitychange', onVisibility)
     return () => { clearTimeout(timeout); document.removeEventListener('visibilitychange', onVisibility) }
-  }, [timeZone])
+  }, [timeZone, injectedNow])
 
-  return useMemo(() => computeStats(sessions, Date.now(), timeZone), [sessions, timeZone, todayKey])
+  return useMemo(() => computeStats(sessions, injectedNow ?? Date.now(), timeZone), [sessions, timeZone, todayKey, injectedNow])
 }
