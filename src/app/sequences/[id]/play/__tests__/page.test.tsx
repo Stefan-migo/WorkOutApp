@@ -85,6 +85,8 @@ const repsWorkout: Workout = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockAddSession.mockReset()
+  mockAddSession.mockResolvedValue(true)
   capturedOnComplete = undefined
   mockTimer.status = 'idle'
   mockTimer.timeLeft = 60
@@ -159,5 +161,65 @@ describe('PlaySequencePage — reps mode fallback', () => {
       expect(screen.getAllByText('Bench Press').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByLabelText('Pause')).toBeInTheDocument()
     })
+  })
+})
+
+describe('PlaySequencePage — session saving', () => {
+  async function startSequence() {
+    mockSequence = {
+      id: 'seq1', title: 'Strength Circuit',
+      workoutIds: ['w1'], repeatCount: 1, createdAt: 0, updatedAt: 0,
+    }
+    mockWorkouts = [repsWorkout]
+    mockTimer.status = 'running'
+    mockTimer.timeLeft = 50
+
+    const Page = (await import('../page')).default
+    render(<Page />)
+
+    await waitFor(() => expect(screen.getByText('Start Sequence')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Start Sequence'))
+    await waitFor(() => expect(screen.getByLabelText('Pause')).toBeInTheDocument())
+  }
+
+  it('finish early saves one sequence session and keeps unperformed intervals uncompleted', async () => {
+    await startSequence()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Early' }))
+
+    await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('/history/')))
+
+    const sessionArg = mockAddSession.mock.calls[0]![0]
+    expect(sessionArg.type).toBe('sequence')
+    expect(sessionArg.sequenceId).toBe('seq1')
+    // one aggregated session, never one per internal workout
+    expect(mockAddSession).toHaveBeenCalledTimes(1)
+    const completed = sessionArg.intervals.filter((i: { completed: boolean }) => i.completed)
+    const unperformed = sessionArg.intervals.filter((i: { completed: boolean }) => !i.completed)
+    expect(completed).toHaveLength(0)
+    expect(unperformed.length).toBeGreaterThan(0)
+    // the interval that was running keeps its measured fragment
+    expect(sessionArg.intervals[0]!.actualDuration).toBe(10)
+  })
+
+  it('keeps the player in an error state and retries with the same session when the save fails', async () => {
+    mockAddSession.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await startSequence()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Early' }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(mockPush).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1))
+    expect(mockAddSession).toHaveBeenCalledTimes(2)
+    const first = mockAddSession.mock.calls[0]![0]
+    const retry = mockAddSession.mock.calls[1]![0]
+    expect(retry.id).toBe(first.id)
+    expect(retry.intervals).toEqual(first.intervals)
+    expect(mockPush).toHaveBeenCalledWith(`/history/${first.id}`)
   })
 })

@@ -72,6 +72,8 @@ const mockWorkout: Workout = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockAddSession.mockReset()
+  mockAddSession.mockResolvedValue(true)
   capturedOnComplete = undefined
   mockTimer.status = 'idle'
   mockTimer.timeLeft = 60
@@ -233,6 +235,66 @@ describe('PlayWorkoutPage', () => {
       expect(lastInterval.completed).toBe(false)
 
       expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('/history/'))
+    })
+
+    it('keeps the player in an error state and retries with the same session when the save fails', async () => {
+      mockWorkouts = [mockWorkout]
+      mockTimer.status = 'running'
+      mockAddSession.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+
+      const Page = (await import('../page')).default
+      render(<Page />)
+
+      await skipToLastInterval()
+      act(() => { capturedOnComplete?.() })
+
+      await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+      expect(mockPush).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1))
+      expect(mockAddSession).toHaveBeenCalledTimes(2)
+      const first = mockAddSession.mock.calls[0]![0]
+      const retry = mockAddSession.mock.calls[1]![0]
+      expect(retry.id).toBe(first.id)
+      expect(retry.intervals).toEqual(first.intervals)
+      expect(mockPush).toHaveBeenCalledWith(`/history/${first.id}`)
+    })
+
+    it('treats a rejected write as a recoverable failure without navigating', async () => {
+      mockWorkouts = [mockWorkout]
+      mockTimer.status = 'running'
+      mockAddSession.mockRejectedValueOnce(new Error('network down')).mockResolvedValueOnce(true)
+
+      const Page = (await import('../page')).default
+      render(<Page />)
+
+      await skipToLastInterval()
+      act(() => { capturedOnComplete?.() })
+
+      await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+      expect(mockPush).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1))
+      expect(mockAddSession.mock.calls[1]![0].id).toBe(mockAddSession.mock.calls[0]![0].id)
+    })
+
+    it('saves exactly one session for one execution even if completion fires twice', async () => {
+      mockWorkouts = [mockWorkout]
+      mockTimer.status = 'running'
+
+      const Page = (await import('../page')).default
+      render(<Page />)
+
+      await skipToLastInterval()
+      act(() => { capturedOnComplete?.() })
+      act(() => { capturedOnComplete?.() })
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1))
+      expect(mockAddSession).toHaveBeenCalledTimes(1)
     })
   })
 

@@ -139,14 +139,14 @@ describe('useSessions', () => {
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
-  it('addSession inserts and refreshes the list', async () => {
+  it('addSession writes guided sessions idempotently by identity and refreshes the list', async () => {
     const loadQb = mockQueryBuilder({ data: [mockRow], error: null })
-    const insertQb = mockQueryBuilder({ data: null, error: null })
+    const writeQb = mockQueryBuilder({ data: null, error: null })
     const refreshQb = mockQueryBuilder({ data: [mockRow], error: null })
     mockFrom
       .mockReturnValueOnce(loadQb)   // initial fetch
-      .mockReturnValueOnce(insertQb)  // insert call
-      .mockReturnValueOnce(refreshQb) // refresh after insert
+      .mockReturnValueOnce(writeQb)  // write call
+      .mockReturnValueOnce(refreshQb) // refresh after write
 
     const { result } = renderHook(() => useSessions())
 
@@ -158,9 +158,10 @@ describe('useSessions', () => {
       startedAt: Date.now(),
     }
 
-    await result.current.addSession(newSession)
+    const saved = await result.current.addSession(newSession)
 
-    expect(insertQb.insert).toHaveBeenCalledWith({
+    expect(saved).toBe(true)
+    expect(writeQb.upsert).toHaveBeenCalledWith({
       id: 's-2',
       user_id: 'user-1',
       type: 'workout',
@@ -169,25 +170,28 @@ describe('useSessions', () => {
       started_at: expect.any(String),
       completed_at: expect.any(String),
       intervals: [],
-    })
-    // After insert, list is refreshed
+    }, { onConflict: 'id', ignoreDuplicates: true })
+    // A retried write must never insert a second row or overwrite an existing one.
+    expect(writeQb.insert).not.toHaveBeenCalled()
+    // After the write, list is refreshed
     expect(result.current.sessions).toHaveLength(1)
   })
 
-  it('addSession sets error on failure', async () => {
+  it('addSession sets error on failure and reports it to the caller', async () => {
     const loadQb = mockQueryBuilder({ data: [mockRow], error: null })
-    const insertQb = mockQueryBuilder({ data: null, error: new Error('Insert failed') })
+    const writeQb = mockQueryBuilder({ data: null, error: new Error('Insert failed') })
     mockFrom
       .mockReturnValueOnce(loadQb)  // initial fetch
-      .mockReturnValueOnce(insertQb) // insert call
+      .mockReturnValueOnce(writeQb) // write call
 
     const { result } = renderHook(() => useSessions())
 
     await waitFor(() => expect(result.current.isLoading).toBe(false))
 
     const newSession: Session = { ...expectedSession, id: 's-2' }
-    await result.current.addSession(newSession)
+    const saved = await result.current.addSession(newSession)
 
+    expect(saved).toBe(false)
     await waitFor(() => expect(result.current.error).toBe('Insert failed'))
   })
 
