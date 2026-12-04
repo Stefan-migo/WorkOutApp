@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { summarizeExercises, summarizeRoutines, formatLocalDay } from '../training-insights'
+import { summarizeExercises, summarizeRoutines, formatLocalDay, summarizeCategories, summarizeOrigins } from '../training-insights'
 import type { CompletedInterval, Session } from '@/types/workout'
 
 const ZONE = 'America/Argentina/Buenos_Aires'
@@ -142,5 +142,59 @@ describe('formatLocalDay', () => {
     // 2026-12-04T02:30Z is still 3 Dec in Buenos Aires
     expect(formatLocalDay(Date.parse('2026-12-04T02:30:00Z'), ZONE)).toBe('Dec 3')
     expect(formatLocalDay(Date.parse('2026-12-03T12:00:00-03:00'), ZONE)).toBe('Dec 3')
+  })
+})
+
+describe('summarizeCategories', () => {
+  const catalog = [
+    { id: 'ex1', category: 'strength' as const },
+    { id: 'ex2', category: 'cardio' as const },
+    { id: 'ex3', category: 'strength' as const },
+  ]
+
+  it('takes categories from explicit catalog data with counts and percentages', () => {
+    const progress = summarizeExercises([
+      session({ startedAt: start, intervals: [interval({ title: 'Bench', exerciseId: 'ex1', actualReps: 5 })] }),
+      session({ startedAt: start, intervals: [interval({ title: 'Squat', exerciseId: 'ex3', actualReps: 5 })] }),
+      session({ startedAt: start, intervals: [interval({ title: 'Run', exerciseId: 'ex2', actualDuration: 600 })] }),
+    ])
+
+    expect(summarizeCategories(progress, catalog)).toEqual([
+      { category: 'strength', exerciseCount: 2, percent: 67 },
+      { category: 'cardio', exerciseCount: 1, percent: 33 },
+    ])
+  })
+
+  it('reports unknown instead of guessing from the title or the presence of work', () => {
+    const progress = summarizeExercises([
+      session({ startedAt: start, intervals: [interval({ title: 'Run fast', actualReps: 5 })] }),
+      session({ startedAt: start, intervals: [interval({ title: 'Ghost lift', exerciseId: 'gone', actualReps: 5 })] }),
+    ])
+
+    expect(summarizeCategories(progress, catalog)).toEqual([
+      { category: 'unknown', exerciseCount: 2, percent: 100 },
+    ])
+  })
+
+  it('returns an empty distribution when nothing was recorded', () => {
+    expect(summarizeCategories([], catalog)).toEqual([])
+  })
+})
+
+describe('summarizeOrigins', () => {
+  it('shares percentages over the same counted sessions', () => {
+    expect(summarizeOrigins({ workout: 2, sequence: 1, free: 1 })).toEqual([
+      { origin: 'workout', count: 2, percent: 50 },
+      { origin: 'sequence', count: 1, percent: 25 },
+      { origin: 'free', count: 1, percent: 25 },
+    ])
+  })
+
+  it('never divides by zero on an empty period', () => {
+    expect(summarizeOrigins({ workout: 0, sequence: 0, free: 0 })).toEqual([
+      { origin: 'workout', count: 0, percent: 0 },
+      { origin: 'sequence', count: 0, percent: 0 },
+      { origin: 'free', count: 0, percent: 0 },
+    ])
   })
 })

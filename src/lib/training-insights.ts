@@ -1,4 +1,4 @@
-import type { Session } from '@/types/workout'
+import type { ExerciseCategory, Session } from '@/types/workout'
 import { exerciseIdentity, isConfirmedSet } from '@/lib/session-evidence'
 
 /**
@@ -150,4 +150,54 @@ export function summarizeRoutines(sessions: Session[]): RoutinesSummary {
 /** Readable day label from an explicit zone, so the result never depends on the runner. */
 export function formatLocalDay(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric', month: 'short' }).format(ms)
+}
+
+export interface CategoryShare {
+  category: ExerciseCategory | 'unknown'
+  /** Exercises in the period that belong to this category. */
+  exerciseCount: number
+  percent: number
+}
+
+/**
+ * Distribution of the period's exercises by category, taken from explicit catalog data.
+ * An exercise whose identity is unknown, or that is no longer in the catalog, counts as
+ * `unknown`: the title is never used to guess a category, and existing work is never read
+ * as high intensity. Percentages are rounded and may not add up to exactly 100.
+ */
+export function summarizeCategories(
+  progress: ExerciseProgress[],
+  catalog: Array<{ id: string; category: ExerciseCategory }>,
+): CategoryShare[] {
+  const categoryById = new Map(catalog.map((exercise) => [exercise.id, exercise.category]))
+  const counts = new Map<ExerciseCategory | 'unknown', number>()
+
+  for (const entry of progress) {
+    const catalogId = entry.identityUnknown ? undefined : entry.key.replace(/^id:/, '')
+    const category = catalogId ? categoryById.get(catalogId) : undefined
+    const bucket = category ?? 'unknown'
+    counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
+  }
+
+  const total = progress.length
+  return [...counts.entries()]
+    .map(([category, exerciseCount]) => ({
+      category,
+      exerciseCount,
+      percent: total > 0 ? Math.round((exerciseCount / total) * 100) : 0,
+    }))
+    .sort((a, b) => b.exerciseCount - a.exerciseCount || a.category.localeCompare(b.category))
+}
+
+/** Share of the period's sessions per origin, on the same set the summary counts. */
+export function summarizeOrigins(
+  originBreakdown: { workout: number; sequence: number; free: number },
+): Array<{ origin: 'workout' | 'sequence' | 'free'; count: number; percent: number }> {
+  const entries = Object.entries(originBreakdown) as Array<['workout' | 'sequence' | 'free', number]>
+  const total = entries.reduce((sum, [, count]) => sum + count, 0)
+  return entries.map(([origin, count]) => ({
+    origin,
+    count,
+    percent: total > 0 ? Math.round((count / total) * 100) : 0,
+  }))
 }

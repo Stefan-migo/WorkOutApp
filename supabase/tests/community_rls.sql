@@ -40,6 +40,12 @@ values
    '{"title":"A secret plan","intervals":[]}'::jsonb,
    '00000000-0000-4000-9000-000000000002');
 
+-- Capture the private publication id in a temp table so user B can attempt to copy it
+-- by id: the realistic attack knows the id, it does not rely on listing the row.
+-- (A psql variable cannot be used inside a DO block: the block body is a literal.)
+create temporary table _rls_secret on commit drop as
+  select id from public.publications where title = 'A secret plan';
+
 reset role;
 
 -- ── B acts ───────────────────────────────────────────────────────────────────
@@ -102,13 +108,21 @@ begin
     raise exception 'copying changed the original publication';
   end if;
 
-  -- 5: B cannot copy the private publication.
+end $$;
+
+-- 5: B cannot copy a private publication even though it knows the id.
+do $$
+begin
   begin
-    perform public.copy_publication_to_library(id) from public.publications where title = 'A secret plan';
-    raise exception 'B copied a private publication';
+    perform public.copy_publication_to_library((select id from _rls_secret));
+    raise exception 'B copied a private publication by id';
   exception
     when no_data_found then null;  -- expected: the private row is not visible to B
   end;
+
+  if exists (select 1 from public.workouts where title = 'A secret plan') then
+    raise exception 'a copy of the private publication landed in B library';
+  end if;
 end $$;
 
 reset role;

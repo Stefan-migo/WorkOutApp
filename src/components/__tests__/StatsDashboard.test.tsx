@@ -1,6 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
+
+vi.mock('@/hooks/useExercises', () => ({
+  useExercises: () => ({ exercises: [], isLoading: false, error: null, getExerciseImages: async () => [] }),
+}))
 import StatsDashboard from '../StatsDashboard'
 import type { Session } from '@/types/workout'
 
