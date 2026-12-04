@@ -152,19 +152,80 @@ describe('PlaySequencePage — reps mode fallback', () => {
     // Wait for Warmup timer (duration 60)
     await waitFor(() => expect(screen.getByLabelText('Pause')).toBeInTheDocument())
 
-    // Simulate Warmup completion — advances to Bench Press (duration 0)
+    // Simulate Warmup completion — advances to Bench Press (a reps work interval)
     act(() => { capturedOnComplete?.() })
 
-    // ponytail: reps fallback ensures the page shows Bench Press with timer controls
-    // instead of crashing or flashing through to Rest
+    // A reps work interval is confirmed by the athlete, never run on a fallback timer.
     await waitFor(() => {
       expect(screen.getAllByText('Bench Press').length).toBeGreaterThanOrEqual(1)
-      expect(screen.getByLabelText('Pause')).toBeInTheDocument()
+      expect(screen.getByText('Complete')).toBeInTheDocument()
     })
+    expect(screen.queryByLabelText('Pause')).not.toBeInTheDocument()
   })
 })
 
 describe('PlaySequencePage — session saving', () => {
+  it('two rounds of the same workout produce distinct occurrences', async () => {
+    mockSequence = { id: 'seq1', title: 'Strength Circuit', workoutIds: ['w1'], repeatCount: 2, createdAt: 0, updatedAt: 0 }
+    mockWorkouts = [{ ...repsWorkout, mode: 'timed', intervals: [{ id: 'same', type: 'work', title: 'Lift', duration: 10, exerciseId: 'ex1' }] }]
+    const Page = (await import('../page')).default
+    render(<Page />)
+    await waitFor(() => expect(screen.getByText('Start Sequence')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Start Sequence'))
+    act(() => { capturedOnComplete?.() })
+    await waitFor(() => expect(screen.getByText('Workout Complete!')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Next Workout'))
+    act(() => { capturedOnComplete?.() })
+    await waitFor(() => expect(screen.getByText('Workout Complete!')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Next Workout'))
+    await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+    const intervals = mockAddSession.mock.calls[0]![0].intervals
+    expect(intervals).toHaveLength(2)
+    expect(intervals[0].intervalId).toBe(intervals[1].intervalId)
+    expect(intervals[0].occurrenceId).not.toBe(intervals[1].occurrenceId)
+    expect(intervals.map((item: any) => item.roundIndex)).toEqual([0, 1])
+    expect(intervals.map((item: any) => [item.sequenceWorkoutId, item.sequenceWorkoutTitle])).toEqual([['w1', 'Strength Day'], ['w1', 'Strength Day']])
+  })
+
+  it('a reps work interval is confirmed, not timed', async () => {
+    await startSequence()
+    act(() => { capturedOnComplete?.() })
+    await waitFor(() => expect(screen.getByText('Bench Press')).toBeInTheDocument())
+    expect(screen.getByText('Complete')).toBeInTheDocument()
+    // the reps interval must not start the timer at all (the earlier timed warmup legitimately did)
+    const timerStartsOnRepsInterval = mockTimer.start.mock.calls.length
+    expect(screen.queryByLabelText('Pause')).not.toBeInTheDocument()
+    expect(mockTimer.start.mock.calls.length).toBe(timerStartsOnRepsInterval)
+
+    fireEvent.click(screen.getByText('Complete'))
+    fireEvent.change(screen.getByLabelText('How many reps did you complete?'), { target: { value: '8' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Early' }))
+    await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+    const saved = mockAddSession.mock.calls[0]![0].intervals.find((item: any) => item.actualReps === 8)
+    expect(saved).toMatchObject({ actualReps: 8, amountKind: 'set', actualDuration: 0, plannedDuration: 0 })
+  })
+
+  it('skipping a reps work interval does not count as performed work', async () => {
+    await startSequence()
+    act(() => { capturedOnComplete?.() })
+    await waitFor(() => expect(screen.getByText('Bench Press')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Complete'))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Early' }))
+    await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+    const skipped = mockAddSession.mock.calls[0]![0].intervals.find((item: any) => item.type === 'work')
+    expect(skipped).toMatchObject({ completed: false, plannedReps: 10, actualReps: 10 })
+  })
+
+  it('finish early keeps unperformed intervals uncompleted and keeps the measured fragment', async () => {
+    await startSequence()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Early' }))
+    await waitFor(() => expect(mockAddSession).toHaveBeenCalledTimes(1))
+    const intervals = mockAddSession.mock.calls[0]![0].intervals
+    expect(intervals.every((item: any) => item.completed === false)).toBe(true)
+    expect(intervals[0].actualDuration).toBe(10)
+  })
   async function startSequence() {
     mockSequence = {
       id: 'seq1', title: 'Strength Circuit',

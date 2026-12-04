@@ -12,10 +12,11 @@ import { usePlaybackSettings } from '@/hooks/usePlaybackSettings'
 import { useIntervalNotification } from '@/hooks/useIntervalNotification'
 import { ProgressBar } from '@/components/ProgressBar'
 import { PlayScreen } from '@/components/blocks/PlayScreen'
+import { RepCompleteDialog } from '@/components/RepCompleteDialog'
 import { PlayHeader } from '@/components/PlayHeader'
 import { ExercisePanel } from '@/components/ExercisePanel'
 import { useExercises } from '@/hooks/useExercises'
-import { flattenWorkout } from '@/lib/interval-engine'
+import { flattenWorkout, getEffectiveMode } from '@/lib/interval-engine'
 import { getTotalRounds, getRoundAt, getProgress } from '@/lib/sequence-engine'
 import { getIntervalName } from '@/lib/interval-display'
 import type { CompletedInterval, Sequence } from '@/types/workout'
@@ -64,6 +65,8 @@ export default function PlaySequencePage() {
   const payloadRef = useRef<Session | null>(null)
   const saveAttemptRef = useRef(false)
   const savedRef = useRef(false)
+  const occurrenceRef = useRef(0)
+  const [showRepDialog, setShowRepDialog] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('idle')
 
   const roundInfo = sequence ? getRoundAt(sequence, roundIdx) : undefined
@@ -71,8 +74,8 @@ export default function PlaySequencePage() {
   // ponytail: re-flatten at each workout boundary, stable within a workout
   const flat = useMemo(() => (workout ? flattenWorkout(workout) : []), [workout?.id])
   const currentInterval = flat[intervalIdx]
-  // ponytail: reps mode fallback to timed for sequences, add full reps support when needed
-  const isRepsFallback = workout?.mode === 'reps'
+  const isRepsWork = !!(workout && currentInterval?.type === 'work' && getEffectiveMode(workout, currentInterval) === 'reps')
+  const isRestInRepsWorkout = !!(workout?.mode === 'reps' && currentInterval && (currentInterval.type === 'rest' || currentInterval.type === 'rest_between_cycles'))
   const progress = sequence ? getProgress(sequence, roundIdx) : { current: 0, total: 0, percent: 0 }
 
   // ponytail: exercises already loaded — use find, not async getExercise
@@ -93,11 +96,7 @@ export default function PlaySequencePage() {
   const seqWorkCount = flat.slice(0, intervalIdx + 1).filter((i) => i.type === 'work').length
   const nextInterval = flat[intervalIdx + 1]
 
-  // ponytail: if a reps-mode interval has 0 duration (no timer needed in reps mode),
-  // fall back to a default timer so the sequence doesn't flash through intervals
-  const timerDuration = currentInterval?.duration && currentInterval.duration > 0
-    ? currentInterval.duration
-    : isRepsFallback ? 30 : 0
+  const timerDuration = currentInterval?.duration ?? 0
   const timer = useTimer(timerDuration, () => {
     beep({ volume: 0.5, duration: 0.5, pitch: 1000 }) // louder transition
     notify(workout?.title ?? sequence?.title ?? 'Sequence', intervalIdx + 1, flat.length)
@@ -113,13 +112,19 @@ export default function PlaySequencePage() {
     }
     // natural completion — capture full planned duration
     if (currentInterval) {
+      const occurrenceId = `${currentInterval.id}#${occurrenceRef.current++}`
       setCompletedIntervals((prev) => [...prev, {
         intervalId: currentInterval.id,
+        occurrenceId,
+        roundIndex: roundIdx,
+        sequenceWorkoutId: roundInfo?.workoutId,
+        sequenceWorkoutTitle: workout?.title,
         title: currentInterval.title,
         type: currentInterval.type,
         plannedDuration: currentInterval.duration,
         actualDuration: currentInterval.duration,
         completed: true,
+        exerciseId: currentInterval.exerciseId,
       }])
     }
     if (intervalIdx < flat.length - 1) {
@@ -136,7 +141,7 @@ export default function PlaySequencePage() {
 
   // Auto-start timer when phase activates or interval/round advances
   useEffect(() => {
-    if (phase === 'active') {
+    if (phase === 'active' && !isRepsWork) {
       timer.start()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -226,13 +231,19 @@ export default function PlaySequencePage() {
     // capture partial actualDuration before timer.skip() resets timeLeft
     if (currentInterval) {
       const elapsed = currentInterval.duration - timer.timeLeft
+      const occurrenceId = `${currentInterval.id}#${occurrenceRef.current++}`
       setCompletedIntervals((prev) => [...prev, {
         intervalId: currentInterval.id,
+        occurrenceId,
+        roundIndex: roundIdx,
+        sequenceWorkoutId: roundInfo?.workoutId,
+        sequenceWorkoutTitle: workout?.title,
         title: currentInterval.title,
         type: currentInterval.type,
         plannedDuration: currentInterval.duration,
         actualDuration: Math.max(0, elapsed),
         completed: false,
+        exerciseId: currentInterval.exerciseId,
       }])
     }
     timer.skip()
@@ -241,8 +252,12 @@ export default function PlaySequencePage() {
   function handleSkipWorkout() {
     // mark remaining intervals of current workout as not completed
     const remaining = flat.slice(intervalIdx)
-    setCompletedIntervals((prev) => [...prev, ...remaining.map((intv) => ({
+    const captured = remaining.map((intv) => ({
       intervalId: intv.id,
+      occurrenceId: `${intv.id}#${occurrenceRef.current++}`,
+      roundIndex: roundIdx,
+      sequenceWorkoutId: roundInfo?.workoutId,
+      sequenceWorkoutTitle: workout?.title,
       title: intv.title,
       type: intv.type,
       plannedDuration: intv.duration,
@@ -250,15 +265,21 @@ export default function PlaySequencePage() {
         ? Math.max(0, intv.duration - timer.timeLeft)
         : 0,
       completed: false,
-    } satisfies CompletedInterval))])
+      exerciseId: intv.exerciseId,
+    } satisfies CompletedInterval))
+    setCompletedIntervals((prev) => [...prev, ...captured])
     setPhase('workout-summary')
   }
 
   function handleFinishEarly() {
     // skip current workout + all remaining rounds
     const remaining = flat.slice(intervalIdx)
-    setCompletedIntervals((prev) => [...prev, ...remaining.map((intv) => ({
+    const captured = remaining.map((intv) => ({
       intervalId: intv.id,
+      occurrenceId: `${intv.id}#${occurrenceRef.current++}`,
+      roundIndex: roundIdx,
+      sequenceWorkoutId: roundInfo?.workoutId,
+      sequenceWorkoutTitle: workout?.title,
       title: intv.title,
       type: intv.type,
       plannedDuration: intv.duration,
@@ -266,8 +287,28 @@ export default function PlaySequencePage() {
         ? Math.max(0, intv.duration - timer.timeLeft)
         : 0,
       completed: false,
-    } satisfies CompletedInterval))])
+      exerciseId: intv.exerciseId,
+    } satisfies CompletedInterval))
+    setCompletedIntervals((prev) => [...prev, ...captured])
     setPhase('complete')
+  }
+
+  function handleRepComplete(actualReps: number, weight?: number) {
+    if (!currentInterval) return
+    const occurrenceId = `${currentInterval.id}#${occurrenceRef.current++}`
+    setCompletedIntervals((prev) => [...prev, { intervalId: currentInterval.id, occurrenceId, roundIndex: roundIdx, sequenceWorkoutId: roundInfo?.workoutId, sequenceWorkoutTitle: workout?.title, title: currentInterval.title, type: currentInterval.type, plannedReps: currentInterval.reps, actualReps, weight, exerciseId: currentInterval.exerciseId, amountKind: 'set', plannedDuration: 0, actualDuration: 0, completed: true }])
+    setShowRepDialog(false)
+    if (intervalIdx < flat.length - 1) setIntervalIdx((prev) => prev + 1)
+    else setPhase('workout-summary')
+  }
+
+  function handleRepSkip() {
+    if (!currentInterval) return
+    const occurrenceId = `${currentInterval.id}#${occurrenceRef.current++}`
+    setCompletedIntervals((prev) => [...prev, { intervalId: currentInterval.id, occurrenceId, roundIndex: roundIdx, sequenceWorkoutId: roundInfo?.workoutId, sequenceWorkoutTitle: workout?.title, title: currentInterval.title, type: currentInterval.type, plannedReps: currentInterval.reps, actualReps: currentInterval.reps, weight: currentInterval.weight, exerciseId: currentInterval.exerciseId, plannedDuration: 0, actualDuration: 0, completed: false }])
+    setShowRepDialog(false)
+    if (intervalIdx < flat.length - 1) setIntervalIdx((prev) => prev + 1)
+    else setPhase('workout-summary')
   }
 
   function goToNextRound() {
@@ -383,8 +424,13 @@ export default function PlaySequencePage() {
                 progressPercent={Math.round(progressVal * 100)}
                 progressLabel="Workout progress"
                 exerciseName={exercise?.name}
-                isRepsMode={false}
+                isRepsMode={isRepsWork}
+                reps={currentInterval.reps ?? 0}
+                weight={currentInterval.weight}
+                onComplete={() => setShowRepDialog(true)}
+                showAddTime={isRestInRepsWorkout}
               />
+              {showRepDialog && <RepCompleteDialog plannedReps={currentInterval.reps ?? 0} plannedWeight={currentInterval.weight} onConfirm={handleRepComplete} onSkip={handleRepSkip} />}
               <div className="flex flex-wrap items-center justify-center gap-3 px-margin-mobile py-4">
                 <button
                   onClick={handleSkipWorkout}
