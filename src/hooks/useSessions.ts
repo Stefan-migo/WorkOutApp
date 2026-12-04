@@ -18,8 +18,19 @@ function mapRowToSession(row: Record<string, unknown>): Session {
       ? new Date(row.completed_at as string).getTime()
       : undefined,
     intervals: row.intervals as Session['intervals'],
+    ...(typeof row.version === 'number' ? { version: row.version } : {}),
   }
 }
+
+/**
+ * Result of a session edit. `conflict` means the stored version moved on: the caller
+ * must keep its draft and tell the user, never overwrite. A successful edit returns
+ * the version now stored.
+ */
+export type UpdateSessionResult =
+  | { ok: true; version: number }
+  | { ok: false; conflict: true }
+  | { ok: false; conflict?: false; error: string }
 
 function toInsertPayload(session: Session, userId: string) {
   return {
@@ -77,10 +88,15 @@ export function useSessions() {
   }, [fetchSessions])
 
   const updateSession = useCallback(
-    async (sessionId: string, updates: Partial<Session>) => {
+    async (
+      sessionId: string,
+      updates: Partial<Session>,
+      expectedVersion?: number,
+    ): Promise<UpdateSessionResult> => {
       if (!user) {
-        setError('Sign in to save your training session.')
-        return false
+        const message = 'Sign in to save your training session.'
+        setError(message)
+        return { ok: false, error: message }
       }
       setError(null)
 
@@ -89,27 +105,42 @@ export function useSessions() {
       if (updates.title !== undefined) payload.title = updates.title
       if (updates.completedAt) payload.completed_at = new Date(updates.completedAt).toISOString()
 
-      if (Object.keys(payload).length === 0) return false
+      if (Object.keys(payload).length === 0) {
+        return { ok: false, error: 'Nothing to update.' }
+      }
 
-      const { error: updateError } = await supabase
+      const nextVersion = expectedVersion == null ? undefined : expectedVersion + 1
+      if (nextVersion !== undefined) payload.version = nextVersion
+
+      let query = supabase
         .from('sessions')
         .update(payload)
         .eq('id', sessionId)
         .eq('user_id', user.id)
-        .select('id')
-        .single()
+      // Conditional on the version we read: a filter miss means the row changed elsewhere.
+      if (expectedVersion != null) query = query.eq('version', expectedVersion)
+
+      const { data, error: updateError } = await query.select('id')
 
       if (updateError) {
         setError(updateError.message)
-        return false
-      } else {
-        setSessions((prev) => {
-          const next = prev.map((s) => (s.id === sessionId ? { ...s, ...updates } : s))
-          setFallback(`sessions.${user.id}`, next)
-          return next
-        })
+        return { ok: false, error: updateError.message }
       }
-      return true
+      if (expectedVersion != null && Array.isArray(data) && data.length === 0) {
+        return { ok: false, conflict: true }
+      }
+
+      setSessions((prev) => {
+        const next = prev.map((s) =>
+          s.id === sessionId
+            ? { ...s, ...updates, ...(nextVersion !== undefined ? { version: nextVersion } : {}) }
+            : s,
+        )
+        setFallback(`sessions.${user.id}`, next)
+        return next
+      })
+
+      return { ok: true, version: nextVersion ?? 1 }
     },
     [user, supabase],
   )

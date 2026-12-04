@@ -29,7 +29,40 @@ const field = 'block h-11 min-w-0 w-full max-w-full box-border rounded-control b
 
 export function FreeTrainingExerciseFields({ entry, index, library, onChange, onRemove }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [increment, setIncrement] = useState('')
+  const [incrementError, setIncrementError] = useState('')
+  const [announcement, setAnnouncement] = useState('')
   const exercise = library.exercises.find((item) => item.id === entry.exerciseId)
+
+  const unitNoun = entry.unit === 'reps' ? 'reps' : 'seconds'
+  const current = Number(entry.amount)
+  const incrementValue = Number(increment)
+  const incrementValid = /^\d+$/.test(increment.trim()) && Number.isSafeInteger(incrementValue) && incrementValue > 0
+  const currentValid = Number.isSafeInteger(current) && current >= 1
+  const previewTotal = incrementValid && currentValid ? current + incrementValue : undefined
+  const overflows = previewTotal !== undefined && previewTotal > 99999
+
+  function applyIncrement() {
+    if (!currentValid) {
+      setIncrementError('Set a valid total before adding more.')
+      return
+    }
+    if (!incrementValid) {
+      setIncrementError('Enter a whole number greater than zero to add.')
+      return
+    }
+    if (overflows) {
+      setIncrementError('That total is too large.')
+      return
+    }
+    // Base the sum on the amount in effect right now, so rapid increments are never lost.
+    const total = current + incrementValue
+    onChange({ amount: String(total) })
+    setIncrement('')
+    setIncrementError('')
+    setAnnouncement(`Total updated to ${total} ${unitNoun}.`)
+  }
+
   return (
     <fieldset className="glass-card flex min-w-0 flex-col gap-8 rounded-card p-16">
       <legend className="sr-only">Exercise {index + 1}</legend>
@@ -55,10 +88,46 @@ export function FreeTrainingExerciseFields({ entry, index, library, onChange, on
           <input className={field} type="number" inputMode="numeric" min={1} max={99999} required value={entry.amount} onChange={(event) => onChange({ amount: event.target.value })} />
         </label>
         <label className="flex min-w-0 flex-col gap-2 text-sm font-semibold">Unit
-          <select className={field} value={entry.unit} onChange={(event) => onChange({ unit: event.target.value === 'seconds' ? 'seconds' : 'reps' })}>
+          <select className={field} value={entry.unit} onChange={(event) => {
+            // Changing unit clears the pending increment instead of reinterpreting it.
+            setIncrement('')
+            setIncrementError('')
+            onChange({ unit: event.target.value === 'seconds' ? 'seconds' : 'reps' })
+          }}>
             <option value="reps">Reps</option><option value="seconds">Seconds</option>
           </select>
         </label>
+      </div>
+      <div className="flex min-w-0 flex-col gap-2 rounded-control border border-border-soft p-3">
+        <p className="text-sm font-semibold">Add more {unitNoun}</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+            Amount to add ({unitNoun})
+            <input
+              className={field}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={99999}
+              value={increment}
+              onChange={(event) => { setIncrement(event.target.value); setIncrementError('') }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                // Enter adds to the total instead of submitting the whole form.
+                event.preventDefault()
+                applyIncrement()
+              }}
+            />
+          </label>
+          <Button type="button" variant="outline" onClick={applyIncrement}>Add more</Button>
+        </div>
+        {previewTotal !== undefined && !overflows && (
+          <p className="text-sm text-muted">
+            {entry.amount} + {increment} = {previewTotal} {unitNoun}
+          </p>
+        )}
+        {incrementError && <p role="alert" className="text-sm text-danger">{incrementError}</p>}
+        {announcement && <p role="status" className="text-sm text-muted">{announcement}</p>}
       </div>
       {onRemove && <Button variant="ghost" className="self-start" aria-label={`Remove exercise ${index + 1}`} onClick={onRemove}>Remove</Button>}
       {pickerOpen && (

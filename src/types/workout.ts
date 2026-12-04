@@ -129,6 +129,11 @@ export interface Session {
   startedAt: number
   completedAt?: number
   intervals: CompletedInterval[]
+  /**
+   * Optimistic concurrency token for edits. Read it, send it as the expected value,
+   * and let a mismatch surface as a conflict instead of overwriting someone else.
+   */
+  version?: number
 }
 
 export interface ProgramTemplate {
